@@ -1,0 +1,122 @@
+---
+title: "Mortgage Payments: Data Preparation"
+author: "Aubin Mugisha and Caelin Limerick"
+format: html
+execute:
+  echo: true
+  message: false
+  warning: false
+---
+
+The data comes from the Federal Reserve's 2025 Survey of Household Economics and Decisionmaking (SHED), a yearly survey that asks U.S. adults about their finances.
+
+**Question:** Among homeowners with a mortgage, how do monthly payments vary with age? Does adding income group and household size improve predictions?
+
+**Outcome:** `M4`, the monthly mortgage payment in dollars ("the amount you send to the bank").
+
+**Predictors:** `ppage` (age in years), `ppinc7` (household income bracket), and `pphhsize` (household size).
+
+We also keep `shedid` to check for duplicates, `weight` for later weighted summaries, and `M4_iflag`, which is 1 when the person skipped the payment question and the Federal Reserve filled in an estimate. Definitions come from the [2025 SHED codebook](https://www.federalreserve.gov/consumerscommunities/files/SHED_2025codebook.pdf).
+
+```{r}
+library(dplyr)
+library(knitr)
+
+data <- read.csv("data/data.csv")
+
+nrow(data)
+n_distinct(data$shedid)
+```
+
+## 1. Homeowners with a mortgage
+
+```{r}
+count(data, GH1) |> kable()
+
+owners <- data |>
+  filter(GH1 == "Own your home with a mortgage or loan") |>
+  select(shedid, weight, M4, M4_iflag, ppage, ppinc7, pphhsize)
+
+nrow(owners)
+colSums(is.na(owners))
+sum(duplicated(owners$shedid))
+```
+
+The survey has **12,934 respondents**, one row each. **5,176** own their home with a mortgage or loan. Only this group was asked about mortgage payments, so renters and owners without a mortgage are left out. There are no missing values and no duplicate IDs in this group.
+
+## 2. Monthly payments
+
+```{r}
+summary(owners$M4)
+
+owners |>
+  summarise(
+    zero = sum(M4 == 0),
+    under_100 = sum(M4 > 0 & M4 < 100),
+    over_10000 = sum(M4 >= 10000),
+    imputed = sum(M4_iflag == 1)
+  ) |>
+  kable()
+
+owners |>
+  group_by(zero_payment = M4 == 0) |>
+  summarise(people = n(), median_age = median(ppage)) |>
+  kable()
+```
+
+The median payment is **$1,500**, and the middle half of people pay between $1,000 and $2,200 a month. However, **95 people** reported a payment of $0. The question asks how much they send to the bank each month, so a $0 answer doesn't tell us what their mortgage costs. These people are also older than the rest (median age 65 vs. 52). Some may have a reverse mortgage, where the owner doesn't make monthly payments. We remove these 95 rows.
+
+We keep the other unusual values for now. **21 people** pay $10,000 or more a month, which is high but possible for an expensive home. Two of them answered $19,999, the largest value in the codebook, so their real payment could be even higher. At the other end, **18 people** reported between $1 and $99, which could be typing mistakes. That is 39 people out of more than 5,000, and we will look at them again when we check the residuals. The **228** filled-in payments also stay, since the Federal Reserve includes them in the official data.
+
+## 3. Income groups
+
+```{r}
+count(owners, ppinc7) |> kable()
+```
+
+Only 40 mortgage holders earn less than $10,000. A coefficient for such a small group would be unreliable, so we combine it with the $10,000 to $24,999 group. We also put the groups in order from lowest to highest income. This makes "Less than $25,000" the baseline group, so the model will compare every other income group to it.
+
+## 4. Clean data set
+
+```{r}
+mortgage <- owners |>
+  filter(M4 > 0) |>
+  rename(
+    payment = M4,
+    age = ppage,
+    income = ppinc7,
+    household_size = pphhsize
+  ) |>
+  mutate(
+    imputed = M4_iflag == 1,
+    income = if_else(
+      income %in% c("Less than $10,000", "$10,000 to $24,999"),
+      "Less than $25,000",
+      income
+    ),
+    income = factor(income, levels = c(
+      "Less than $25,000",
+      "$25,000 to $49,999",
+      "$50,000 to $74,999",
+      "$75,000 to $99,999",
+      "$100,000 to $149,999",
+      "$150,000 or more"
+    ))
+  ) |>
+  select(shedid, weight, payment, imputed, age, income, household_size)
+
+glimpse(mortgage)
+
+nrow(mortgage)
+n_distinct(mortgage$shedid)
+sum(is.na(mortgage))
+
+count(mortgage, income) |> kable()
+
+mortgage |>
+  select(payment, age, household_size) |>
+  summary()
+```
+
+The clean data has **5,081 homeowners** (5,176 minus the 95 with a $0 payment). There is still one row per person and no missing values. Age and household size are numeric, and income is a factor with six groups. The smallest income group has 168 people. About 40% of mortgage holders are in the $150,000 or more group, so the higher-income estimates will be more precise than the lower-income ones.
+
