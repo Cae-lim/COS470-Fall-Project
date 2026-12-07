@@ -1,36 +1,140 @@
 ---
-title: "Buy Now Pay Later"
+title: "Buy Now, Pay Later: Data Preparation"
+author: "Aubin Mugisha and Caelin Limerick"
 format: html
+execute:
+  echo: true
+  message: false
+  warning: false
 ---
 
-# Factors influencing the use of Buy Now Pay Later
+The data comes from the Federal Reserve's 2025 Survey of Household Economics and Decisionmaking (SHED), a yearly survey that asks U.S. adults about their finances.
 
-## Background
+**Question:** Among adults who used Buy Now, Pay Later (BNPL) in the past year, how are age, income, emergency savings, and credit card ownership related to saying BNPL was the only way they could afford their most recent purchase?
 
-### The Dataset
+**Outcome:** `BNPL4_e`, whether "only way I could afford it" was a reason for using BNPL the most recent time (Yes or No).
+
+**Predictors:** `ppage` (age in years), `ppinc7` (household income bracket), `EF1` (has emergency savings that would cover 3 months of expenses), and `C2A` (has at least one credit card).
+
+We also keep `shedid` to check for duplicates, `weight` for later weighted summaries, and `BNPL4_e_iflag`, which is 1 when the person skipped the question and the Federal Reserve filled in an answer. Definitions come from the [2025 SHED codebook](https://www.federalreserve.gov/consumerscommunities/files/SHED_2025codebook.pdf).
 
 ```{r}
-#| label: "setup"
-
-library(tidyverse)
 library(dplyr)
+library(tidyr)
+library(knitr)
 
 data <- read.csv("data/data.csv")
 
-data_clean <- data |>
-  select(shedid, weight, L0C, B2, B3, ppage, ppemploy, pphhsize, ppmarit5, pprent, ppstaten, ppinc7, ppfsasset, C4A, BNPL1, BNPL3, BNPL4_a, BNPL4_b, BNPL4_c, BNPL4_d, BNPL4_e, BNPL4_f, BNPL4_g, D1G, SL21, D1I) |>
-  rename(children_in_household = L0C, financial_situation = B2, financial_situation_change = B3, age = ppage, employed = ppemploy, household_size = pphhsize, married = ppmarit5, renter = pprent, state = ppstaten, household_income = ppinc7, savings_and_assets = ppfsasset, frequency_of_unpaid_cc_balance = C4A, bnpl = BNPL1, late_bnpl_payment = BNPL3, student = D1G, student_loans = SL21, retired = D1I, 'bp avoid interest' = BNPL4_a, 'bp spread out payments' = BNPL4_b, 'bp wanted fixed number of payments' = BNPL4_c, 'bp convenience' = BNPL4_d, 'bp only way to afford' = BNPL4_e, 'bp only accepted paymeny' = BNPL4_f, 'bp did not want to use credit card' = BNPL4_g) |>
-  pivot_longer(
-    cols = starts_with("bp "),
-    names_to = "bnpl reason",
-    names_prefix = "bp ",
-    values_to = "response",
-    values_drop_na = TRUE
-  ) |>
-  mutate(across(where(is.character), as.factor)) |>
-  mutate(bnpl = recode(bnpl, No = FALSE, Yes = TRUE)) |>
-  mutate(student = recode(student, "No" = FALSE, "Yes" = TRUE)) |>
-  mutate(student_loans = recode(student_loans, No = FALSE, Yes = TRUE))
-# glimpse(data)
-glimpse(data_clean)
+nrow(data)
+n_distinct(data$shedid)
 ```
+
+## 1. BNPL users
+
+```{r}
+count(data, BNPL1) |> kable()
+count(data, BNPL1, BNPL4_e) |> kable()
+
+users <- data |>
+  filter(BNPL1 == "Yes") |>
+  select(shedid, weight, BNPL4_e, BNPL4_e_iflag, ppage, ppinc7, EF1, C2A)
+
+nrow(users)
+colSums(is.na(users) | users == "")
+sum(duplicated(users$shedid))
+sum(users$BNPL4_e_iflag == 1)
+```
+
+**2,004 of the 12,934 respondents** used BNPL in the past year. Only they were asked why they used it, so everyone else is left out. Our question is about BNPL users, not about who uses BNPL. In the CSV, a skipped question is stored as an empty value (`""`) instead of `NA`. Every non-user has an empty `BNPL4_e`, but every user has a Yes or No answer, and none of the predictors are missing. There are no duplicate IDs. The Federal Reserve filled in 22 of the answers, and we keep them since they are part of the official data.
+
+## 2. Reasons for using BNPL
+
+Each user answered Yes or No to seven possible reasons. To compare the reasons, we reshape them into one row per person and reason.
+
+```{r}
+reasons <- data |>
+  filter(BNPL1 == "Yes") |>
+  select(shedid, starts_with("BNPL4_"), -ends_with("_iflag")) |>
+  pivot_longer(
+    cols = starts_with("BNPL4_"),
+    names_to = "reason",
+    values_to = "response"
+  ) |>
+  mutate(reason = recode(reason,
+    BNPL4_a = "Avoid interest charges",
+    BNPL4_b = "Wanted to spread out payments",
+    BNPL4_c = "Wanted a fixed number of payments",
+    BNPL4_d = "Convenience",
+    BNPL4_e = "Only way I could afford it",
+    BNPL4_f = "Only accepted payment method I had",
+    BNPL4_g = "Did not want to use a credit card"
+  ))
+
+nrow(reasons)
+
+reasons |>
+  group_by(reason) |>
+  summarise(users = n(), said_yes = sum(response == "Yes")) |>
+  mutate(percent_yes = 100 * said_yes / users) |>
+  arrange(desc(percent_yes)) |>
+  kable(digits = 1)
+```
+
+This table has 7 rows per user (2,004 × 7 = 14,028). We use it only to compare reasons, never in a model, since each person would be counted seven times. Users could say Yes to more than one reason, so the percentages add up to more than 100. Spreading out payments (87.2%) and convenience (81.8%) were the most common. "Only way I could afford it" came third at 57.9%, so more than half of users said they could not have afforded the purchase otherwise.
+
+## 3. Income groups
+
+```{r}
+count(users, ppinc7) |> kable()
+```
+
+Only 84 BNPL users earn less than $10,000, so we combine them with the $10,000 to $24,999 group, as we did for the mortgage data. We also put the groups in order from lowest to highest income. This makes "Less than $25,000" the baseline group, so the model will compare every other income group to it.
+
+## 4. Clean data set
+
+```{r}
+bnpl <- users |>
+  rename(
+    only_way = BNPL4_e,
+    age = ppage,
+    income = ppinc7,
+    savings = EF1,
+    credit_card = C2A
+  ) |>
+  mutate(
+    imputed = BNPL4_e_iflag == 1,
+    only_way = factor(only_way, levels = c("No", "Yes")),
+    savings = factor(savings, levels = c("No", "Yes")),
+    credit_card = factor(credit_card, levels = c("No", "Yes")),
+    income = if_else(
+      income %in% c("Less than $10,000", "$10,000 to $24,999"),
+      "Less than $25,000",
+      income
+    ),
+    income = factor(income, levels = c(
+      "Less than $25,000",
+      "$25,000 to $49,999",
+      "$50,000 to $74,999",
+      "$75,000 to $99,999",
+      "$100,000 to $149,999",
+      "$150,000 or more"
+    ))
+  ) |>
+  select(shedid, weight, only_way, imputed, age, income, savings, credit_card)
+
+glimpse(bnpl)
+
+nrow(bnpl)
+n_distinct(bnpl$shedid)
+sum(is.na(bnpl))
+
+count(bnpl, only_way) |> kable()
+count(bnpl, income) |> kable()
+count(bnpl, savings) |> kable()
+count(bnpl, credit_card) |> kable()
+summary(bnpl$age)
+```
+
+The clean data has **2,004 BNPL users**, one row per person and no missing values. **1,161 (57.9%)** said BNPL was the only way they could afford their most recent purchase, and 843 said it was not. Age is numeric. Income, savings, credit card, and the outcome are factors. For savings and credit card, "No" is the baseline, so the model will compare people who have them with people who don't. For the outcome, "Yes" is the second level, which is the level a logistic regression in R predicts the probability of.
+
+Every group has at least 245 people (the smallest is the $75,000 to $99,999 income group), so each coefficient will be based on a reasonable number of users. Most users have a credit card (1,591), and only about a third have 3 months of emergency savings (695). BNPL users are also younger than the survey as a whole, with a median age of 43 compared with 52.
