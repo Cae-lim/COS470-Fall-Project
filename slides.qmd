@@ -32,7 +32,7 @@ data <- read.csv("data/data.csv")
 mortgage <- data |>
   filter(GH1 == "Own your home with a mortgage or loan", M4 > 0) |>
   select(shedid, payment = M4, age = ppage, income = ppinc7,
-         household_size = pphhsize) |>
+         household_size = pphhsize, GH2, region = ppreg4) |>
   mutate(
     income = if_else(
       income %in% c("Less than $10,000", "$10,000 to $24,999"),
@@ -46,7 +46,10 @@ mortgage <- data |>
       "$75,000 to $99,999",
       "$100,000 to $149,999",
       "$150,000 or more"
-    ))
+    )),
+    moved_in = if_else(GH2 == "Before 2024", "Before 2024", "2024 or 2025"),
+    moved_in = factor(moved_in, levels = c("Before 2024", "2024 or 2025")),
+    region = factor(region, levels = c("Midwest", "Northeast", "South", "West"))
   )
 
 # Same split as mortgage.qmd
@@ -59,20 +62,50 @@ baseline_fit <- linear_reg() |> fit(payment ~ 1, data = train)
 age_fit <- linear_reg() |> fit(payment ~ age, data = train)
 full_fit <- linear_reg() |> fit(payment ~ age + income + household_size,
                                 data = train)
+extended_fit <- linear_reg() |>
+  fit(payment ~ age + income + household_size + moved_in + region,
+      data = train)
+
+# Numbers used in the text
+coef_of <- function(fit, term) tidy(fit)$estimate[tidy(fit)$term == term]
+money <- function(x) scales::dollar(x, accuracy = 1)
+
+test_rmse <- c(
+  baseline = rmse_vec(test$payment, predict(baseline_fit, test)$.pred),
+  age = rmse_vec(test$payment, predict(age_fit, test)$.pred),
+  full = rmse_vec(test$payment, predict(full_fit, test)$.pred),
+  extended = rmse_vec(test$payment, predict(extended_fit, test)$.pred)
+)
 ```
 
-## The survey
+## What we asked
 
-- The Federal Reserve asks **12,934 U.S. adults** about their money every year
-- We used the 2025 survey (SHED) to ask two questions:
+The Federal Reserve surveys about **13,000 U.S. adults** every year about their money. We used the 2025 survey to ask two questions:
 
 . . .
 
-1. Among people who used **Buy Now, Pay Later**, who says it was the *only way they could afford* their last purchase?
-2. Among homeowners with a **mortgage**, does age predict the monthly payment? Do income and household size help?
+1. **Buy Now, Pay Later:** among people who used it, who says it was the *only way they could afford* their last purchase?
+
+. . .
+
+2. **Mortgages:** among homeowners with a mortgage, does age predict the monthly payment? What else helps: income, household size, when they moved in, or where they live?
 
 ::: notes
-The SHED survey is run by the Federal Reserve. We split the work: Caelin did the BNPL question and I did the mortgage question. We kept the two analyses separate because they use different people from the survey.
+The survey is called SHED, the Survey of Household Economics and Decisionmaking. We split the work: Caelin took the Buy Now, Pay Later question and I took the mortgage question. The two questions use different groups of people from the same survey, so we analyzed them separately.
+:::
+
+## How we worked
+
+We followed the same steps for both questions:
+
+1. **Clean**: keep only the people the question is about, one row per person
+2. **Split**: 80% of people to build models, 20% held back
+3. **Explore**: look at the 80% with charts
+4. **Model**: start with a simple model, then add predictors
+5. **Test**: check every model on the 20% it never saw
+
+::: notes
+The key idea is step 5. A model can look good on the data it learned from, so we kept 20% of people aside and only used them at the end. That tells us how well each model predicts new people.
 :::
 
 # Mortgage payments
@@ -98,7 +131,7 @@ tibble(
 We removed **95 people** who said they pay $0 a month.
 
 ::: notes
-Only people with a mortgage were asked about payments. We removed 95 people who said they pay $0 a month, because that is not a real payment amount. Many of them were older, and some may have a reverse mortgage. We then kept 20% of people aside so we could test the models on people they had never seen.
+Only people with a mortgage were asked about payments. We removed 95 people who said they pay $0 a month, because that doesn't tell us what their mortgage costs. Many of them were older, and some may have a reverse mortgage, where you don't make monthly payments.
 :::
 
 ## Payments are highest in people's 30s
@@ -114,14 +147,13 @@ train |>
   summarise(median_payment = median(payment)) |>
   ggplot(aes(x = age_group, y = median_payment)) +
   geom_col(fill = usm_blue) +
-  geom_text(aes(label = scales::dollar(median_payment, accuracy = 1)),
-            vjust = -0.5, size = 6) +
+  geom_text(aes(label = money(median_payment)), vjust = -0.5, size = 6) +
   scale_y_continuous(labels = scales::dollar, limits = c(0, 2100)) +
   labs(x = "Age", y = "Median monthly payment")
 ```
 
 ::: notes
-The typical payment goes up from the 20s to the 30s, then goes down with age. People in their 30s pay about $1,750 a month, and people over 70 pay about $1,260. So age matters, but the pattern is not a straight line.
+Each bar is the typical payment for that age group. Payments go up from the 20s to the 30s, then go down. People in their 30s pay about $1,750 a month, and people over 70 pay about $1,260. Keep this in mind, because later we'll see that age isn't really the reason.
 :::
 
 ## Income makes a bigger difference
@@ -134,8 +166,7 @@ train |>
   summarise(median_payment = median(payment)) |>
   ggplot(aes(x = income, y = median_payment)) +
   geom_col(fill = usm_gold) +
-  geom_text(aes(label = scales::dollar(median_payment, accuracy = 1)),
-            vjust = -0.5, size = 6) +
+  geom_text(aes(label = money(median_payment)), vjust = -0.5, size = 6) +
   scale_x_discrete(labels = c("Under\n$25k", "$25k-\n$50k", "$50k-\n$75k",
                               "$75k-\n$100k", "$100k-\n$150k", "$150k\nor more")) +
   scale_y_continuous(labels = scales::dollar, limits = c(0, 2300)) +
@@ -143,30 +174,47 @@ train |>
 ```
 
 ::: notes
-The gap between income groups is much bigger than the gap between age groups. The highest income group pays about $2,000 a month, more than twice the lowest group. Most of the jump happens at the top two income groups.
+The gap between income groups is bigger than the gap between age groups. The top group pays about $2,000 a month, more than twice the lowest group. Most of the jump is in the two highest groups.
 :::
 
-## What the model tells us
-
-Comparing people who are alike on everything else:
+## People who just moved in pay much more
 
 ```{r}
-coefs <- tidy(full_fit)
-age_coef <- coefs$estimate[coefs$term == "age"]
-top_coef <- coefs$estimate[coefs$term == "income$150,000 or more"]
-hh_coef <- coefs$estimate[coefs$term == "household_size"]
+#| fig-width: 10
+#| fig-height: 4.5
+moved <- train |>
+  group_by(moved_in) |>
+  summarise(median_payment = median(payment), median_age = median(age)) |>
+  mutate(label = paste0("Moved in ", tolower(moved_in), "\n(median age ",
+                        median_age, ")"))
+
+ggplot(moved, aes(x = median_payment, y = fct_rev(label))) +
+  geom_col(fill = c("grey60", usm_blue)) +
+  geom_text(aes(label = money(median_payment)),
+            hjust = 1.2, color = "white", size = 8) +
+  scale_x_continuous(labels = scales::dollar) +
+  labs(x = "Median monthly payment", y = NULL)
 ```
 
-- **10 years older** → about **`r scales::dollar(-10 * age_coef, accuracy = 1)` less** per month
-- **Earning $150,000 or more** → about **`r scales::dollar(top_coef, accuracy = 1)` more** than earning under $25,000
-- **One more person** in the home → about **`r scales::dollar(hh_coef, accuracy = 1)` more**
-
-. . .
-
-The middle income groups were not clearly different from the lowest group.
+People who moved in during 2024 or 2025 are **younger** and pay **more**.
 
 ::: notes
-These numbers come from the model with age, income, and household size. Each one compares people who are the same on the other two things. Age has a small effect: ten years is less than $60 a month. Being in the top income group is worth about $1,000 a month. These are relationships in the data, not causes.
+The survey asks when people moved into their home. There are only three answers: 2024, 2025, or before 2024, so we combined 2024 and 2025. Recent movers pay about $2,200 a month, compared with $1,500 for everyone else. They're also 13 years younger. Homes cost more now, so people who bought recently have bigger payments. This is a clue about the age pattern.
+:::
+
+## The four models we compared
+
+| Model | What it uses to predict |
+|---|---|
+| 1. Baseline | Nothing: guesses the average payment |
+| 2. Age only | Age |
+| 3. Our planned model | Age, income, household size |
+| 4. Extended model | Same, plus move-in year and region |
+
+Each model was built on the 80% and tested on the 20%.
+
+::: notes
+Each model adds something to the one before it. Model 4 tests the move-in idea from the last slide. Region is Midwest, Northeast, South, or West.
 :::
 
 ## Did the extra predictors help?
@@ -174,46 +222,78 @@ These numbers come from the model with age, income, and household size. Each one
 ```{r}
 #| fig-width: 10
 #| fig-height: 4.5
-test_rmse <- tibble(
-  model = c("Guess the average", "Age only", "Age + income + household size"),
-  rmse = c(rmse_vec(test$payment, predict(baseline_fit, test)$.pred),
-           rmse_vec(test$payment, predict(age_fit, test)$.pred),
-           rmse_vec(test$payment, predict(full_fit, test)$.pred))
+tibble(
+  model = c("1. Guess the average", "2. Age only",
+            "3. + income, household size", "4. + move-in year, region"),
+  rmse = test_rmse
 ) |>
-  mutate(model = fct_inorder(model))
-
-ggplot(test_rmse, aes(x = rmse, y = fct_rev(model))) +
-  geom_col(fill = c("grey60", "grey60", usm_blue)) +
-  geom_text(aes(label = scales::dollar(rmse, accuracy = 1)),
-            hjust = 1.1, color = "white", size = 7) +
+  mutate(model = fct_inorder(model)) |>
+  ggplot(aes(x = rmse, y = fct_rev(model))) +
+  geom_col(fill = c("grey60", "grey60", usm_gold, usm_blue)) +
+  geom_text(aes(label = money(rmse)), hjust = 1.1, color = "white", size = 7) +
   scale_x_continuous(labels = scales::dollar) +
-  labs(x = "Typical prediction error on the test set (RMSE)", y = NULL)
+  labs(x = "Typical prediction error for the 20% (RMSE)", y = NULL)
 ```
 
-- Age alone beats guessing the average by only **$10**
-- Adding income and household size cuts the error by about **$95**
-- Cross-validation agreed: the full model won in **all 10 folds**
+- Age alone beats guessing by only **`r money(test_rmse["baseline"] - test_rmse["age"])`**
+- Model 4 is **`r money(test_rmse["baseline"] - test_rmse["extended"])`** better than guessing
 
 ::: notes
-RMSE is roughly how far off a prediction is for a typical person, in dollars. Guessing the average payment for everyone misses by about $1,480. Knowing someone's age barely helps. Adding income and household size helps more. We also checked this with 10-fold cross-validation on the training data, and the full model was better in every fold.
+RMSE is roughly how far off a prediction is for a typical person, in dollars. Lower is better. Guessing the average misses by about $1,480. Knowing someone's age barely helps. Each model after that does better. We also checked this with 10-fold cross-validation on the 80%, and it ranked models 2, 3, and 4 in the same order.
+:::
+
+## What model 4 tells us
+
+Comparing people who are alike on everything else:
+
+- **Moved in 2024 or 2025** → about **`r money(coef_of(extended_fit, "moved_in2024 or 2025"))` more** per month
+- **Earning $150,000 or more** → about **`r money(coef_of(extended_fit, "income$150,000 or more"))` more** than earning under $25,000
+- **Living in the West** → about **`r money(coef_of(extended_fit, "regionWest"))` more** than the Midwest
+- **10 years older** → only about **`r money(-10 * coef_of(extended_fit, "age"))` less**
+
+::: notes
+Each number compares two people who are the same on everything else in the model. Moving in recently matters almost as much as being in the top income group. Region matters too: the Northeast is also about $460 higher than the Midwest. Age now matters very little. These are relationships, not causes.
+:::
+
+## So why do older people pay less?
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4
+tibble(
+  model = c("Before: model 3", "After adding move-in year\nand region: model 4"),
+  drop = c(-10 * coef_of(full_fit, "age"), -10 * coef_of(extended_fit, "age"))
+) |>
+  mutate(model = fct_inorder(model)) |>
+  ggplot(aes(x = drop, y = fct_rev(model))) +
+  geom_col(fill = c("grey60", usm_blue)) +
+  geom_text(aes(label = money(drop)), hjust = 1.2, color = "white", size = 8) +
+  scale_x_continuous(labels = scales::dollar) +
+  labs(x = "Lower payment for each 10 years of age", y = NULL)
+```
+
+Mostly **not because they're older**: many of them moved in **before 2024**, when homes likely cost less.
+
+::: notes
+In model 3, ten years of age meant about $58 less per month. Once the model knows who moved in recently, that drops to about $28, about half. So a big part of the age effect was really about when people bought their home.
 :::
 
 ## What we take away
 
-- Older homeowners pay a bit less, but **age alone is a poor predictor**
-- Almost all of the improvement came from **income**; household size added very little
-- Even the best model misses by about **$1,400**: we don't know the home's price, the interest rate, or when it was bought
+- Age alone tells us **almost nothing** about someone's mortgage payment
+- **Income** and **when someone moved in** matter much more
+- Even the best model is off by about **`r money(test_rmse["extended"])`**: the survey doesn't ask the home's price or the interest rate
 
 . . .
 
 **Limits**
 
-- Models are unweighted, so they describe these survey answers, not all U.S. homeowners
-- A few very large payments ($10,000+) are hard to predict
+- Unweighted: describes these survey answers, not all U.S. homeowners
+- "Moved in" is not exactly "got the mortgage" (some people refinance)
 - Shows relationships, not causes
 
 ::: notes
-The short answer to our question: payments go down a little with age, but you can't predict someone's payment well from age. Income helps the most. The biggest missing piece is the house itself, its price and the loan's interest rate, which this survey does not ask about.
+The short answer: payments go down a little with age, but mostly because older people bought earlier. Income and recent buying matter more. The biggest missing pieces are the home's price and the loan's interest rate, which the survey doesn't ask about.
 :::
 
 # Buy Now, Pay Later
