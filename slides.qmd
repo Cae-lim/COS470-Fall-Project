@@ -1,0 +1,225 @@
+---
+title: "How Households Pay for Big Things"
+subtitle: "Buy Now, Pay Later and Mortgage Payments in 2025"
+author: "Aubin Mugisha and Caelin Limerick"
+title-slide-attributes:
+  data-background-color: "#002752"
+format:
+  revealjs:
+    theme: slides.scss
+    transition: fade
+    slide-number: true
+    embed-resources: true
+execute:
+  echo: false
+  message: false
+  warning: false
+---
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(tidymodels)
+library(knitr)
+
+theme_set(theme_minimal(base_size = 20))
+usm_blue <- "#002752"
+usm_gold <- "#F5A800"
+
+data <- read.csv("data/data.csv")
+
+# Same cleaning as mortgage.qmd
+mortgage <- data |>
+  filter(GH1 == "Own your home with a mortgage or loan", M4 > 0) |>
+  select(shedid, payment = M4, age = ppage, income = ppinc7,
+         household_size = pphhsize) |>
+  mutate(
+    income = if_else(
+      income %in% c("Less than $10,000", "$10,000 to $24,999"),
+      "Less than $25,000",
+      income
+    ),
+    income = factor(income, levels = c(
+      "Less than $25,000",
+      "$25,000 to $49,999",
+      "$50,000 to $74,999",
+      "$75,000 to $99,999",
+      "$100,000 to $149,999",
+      "$150,000 or more"
+    ))
+  )
+
+# Same split as mortgage.qmd
+set.seed(470)
+mortgage_split <- initial_split(mortgage, prop = 0.8)
+train <- training(mortgage_split)
+test <- testing(mortgage_split)
+
+baseline_fit <- linear_reg() |> fit(payment ~ 1, data = train)
+age_fit <- linear_reg() |> fit(payment ~ age, data = train)
+full_fit <- linear_reg() |> fit(payment ~ age + income + household_size,
+                                data = train)
+```
+
+## The survey
+
+- The Federal Reserve asks **12,934 U.S. adults** about their money every year
+- We used the 2025 survey (SHED) to ask two questions:
+
+. . .
+
+1. Among people who used **Buy Now, Pay Later**, who says it was the *only way they could afford* their last purchase?
+2. Among homeowners with a **mortgage**, does age predict the monthly payment? Do income and household size help?
+
+::: notes
+The SHED survey is run by the Federal Reserve. We split the work: Caelin did the BNPL question and I did the mortgage question. We kept the two analyses separate because they use different people from the survey.
+:::
+
+# Mortgage payments
+
+## Who we looked at
+
+```{r}
+tibble(
+  Step = c("Answered the survey",
+           "Own a home with a mortgage",
+           "Reported a payment above $0",
+           "Used to build the models (80%)",
+           "Held back to test the models (20%)"),
+  People = c(nrow(data),
+             sum(data$GH1 == "Own your home with a mortgage or loan"),
+             nrow(mortgage),
+             nrow(train),
+             nrow(test))
+) |>
+  kable(format.args = list(big.mark = ","))
+```
+
+We removed **95 people** who said they pay $0 a month.
+
+::: notes
+Only people with a mortgage were asked about payments. We removed 95 people who said they pay $0 a month, because that is not a real payment amount. Many of them were older, and some may have a reverse mortgage. We then kept 20% of people aside so we could test the models on people they had never seen.
+:::
+
+## Payments are highest in people's 30s
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+train |>
+  mutate(age_group = cut(age, breaks = c(17, 29, 39, 49, 59, 69, 98),
+                         labels = c("18-29", "30-39", "40-49",
+                                    "50-59", "60-69", "70+"))) |>
+  group_by(age_group) |>
+  summarise(median_payment = median(payment)) |>
+  ggplot(aes(x = age_group, y = median_payment)) +
+  geom_col(fill = usm_blue) +
+  geom_text(aes(label = scales::dollar(median_payment, accuracy = 1)),
+            vjust = -0.5, size = 6) +
+  scale_y_continuous(labels = scales::dollar, limits = c(0, 2100)) +
+  labs(x = "Age", y = "Median monthly payment")
+```
+
+::: notes
+The typical payment goes up from the 20s to the 30s, then goes down with age. People in their 30s pay about $1,750 a month, and people over 70 pay about $1,260. So age matters, but the pattern is not a straight line.
+:::
+
+## Income makes a bigger difference
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+train |>
+  group_by(income) |>
+  summarise(median_payment = median(payment)) |>
+  ggplot(aes(x = income, y = median_payment)) +
+  geom_col(fill = usm_gold) +
+  geom_text(aes(label = scales::dollar(median_payment, accuracy = 1)),
+            vjust = -0.5, size = 6) +
+  scale_x_discrete(labels = c("Under\n$25k", "$25k-\n$50k", "$50k-\n$75k",
+                              "$75k-\n$100k", "$100k-\n$150k", "$150k\nor more")) +
+  scale_y_continuous(labels = scales::dollar, limits = c(0, 2300)) +
+  labs(x = "Household income", y = "Median monthly payment")
+```
+
+::: notes
+The gap between income groups is much bigger than the gap between age groups. The highest income group pays about $2,000 a month, more than twice the lowest group. Most of the jump happens at the top two income groups.
+:::
+
+## What the model tells us
+
+Comparing people who are alike on everything else:
+
+```{r}
+coefs <- tidy(full_fit)
+age_coef <- coefs$estimate[coefs$term == "age"]
+top_coef <- coefs$estimate[coefs$term == "income$150,000 or more"]
+hh_coef <- coefs$estimate[coefs$term == "household_size"]
+```
+
+- **10 years older** → about **`r scales::dollar(-10 * age_coef, accuracy = 1)` less** per month
+- **Earning $150,000 or more** → about **`r scales::dollar(top_coef, accuracy = 1)` more** than earning under $25,000
+- **One more person** in the home → about **`r scales::dollar(hh_coef, accuracy = 1)` more**
+
+. . .
+
+The middle income groups were not clearly different from the lowest group.
+
+::: notes
+These numbers come from the model with age, income, and household size. Each one compares people who are the same on the other two things. Age has a small effect: ten years is less than $60 a month. Being in the top income group is worth about $1,000 a month. These are relationships in the data, not causes.
+:::
+
+## Did the extra predictors help?
+
+```{r}
+#| fig-width: 10
+#| fig-height: 4.5
+test_rmse <- tibble(
+  model = c("Guess the average", "Age only", "Age + income + household size"),
+  rmse = c(rmse_vec(test$payment, predict(baseline_fit, test)$.pred),
+           rmse_vec(test$payment, predict(age_fit, test)$.pred),
+           rmse_vec(test$payment, predict(full_fit, test)$.pred))
+) |>
+  mutate(model = fct_inorder(model))
+
+ggplot(test_rmse, aes(x = rmse, y = fct_rev(model))) +
+  geom_col(fill = c("grey60", "grey60", usm_blue)) +
+  geom_text(aes(label = scales::dollar(rmse, accuracy = 1)),
+            hjust = 1.1, color = "white", size = 7) +
+  scale_x_continuous(labels = scales::dollar) +
+  labs(x = "Typical prediction error on the test set (RMSE)", y = NULL)
+```
+
+- Age alone beats guessing the average by only **$10**
+- Adding income and household size cuts the error by about **$95**
+- Cross-validation agreed: the full model won in **all 10 folds**
+
+::: notes
+RMSE is roughly how far off a prediction is for a typical person, in dollars. Guessing the average payment for everyone misses by about $1,480. Knowing someone's age barely helps. Adding income and household size helps more. We also checked this with 10-fold cross-validation on the training data, and the full model was better in every fold.
+:::
+
+## What we take away
+
+- Older homeowners pay a bit less, but **age alone is a poor predictor**
+- Almost all of the improvement came from **income**; household size added very little
+- Even the best model misses by about **$1,400**: we don't know the home's price, the interest rate, or when it was bought
+
+. . .
+
+**Limits**
+
+- Models are unweighted, so they describe these survey answers, not all U.S. homeowners
+- A few very large payments ($10,000+) are hard to predict
+- Shows relationships, not causes
+
+::: notes
+The short answer to our question: payments go down a little with age, but you can't predict someone's payment well from age. Income helps the most. The biggest missing piece is the house itself, its price and the loan's interest rate, which this survey does not ask about.
+:::
+
+# Buy Now, Pay Later
+
+## BNPL results
+
+*Caelin's section — to be added.*
+
+# Questions?
