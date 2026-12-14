@@ -1,8 +1,6 @@
 ---
 title: "Buy Now Pay Later"
-format:
-  html:
-    embed-resources: true
+format: pdf
 execute:
   message: false
   warning: false
