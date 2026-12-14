@@ -10,4 +10,389 @@ execute:
   warning: false
 ---
 
-{{< include _mortgage-body.qmd >}}
+A mortgage is often a family's biggest monthly bill. We wanted to know who pays the most. A common guess is that payments go down as people get older, because older owners have paid down their loans. We test that guess and look at what else matters.
+
+The data is the Federal Reserve's 2025 Survey of Household Economics and Decisionmaking (SHED), a yearly survey about the finances of U.S. adults.
+
+**Question:** Among homeowners with a mortgage, how do monthly payments change with age? Do income, household size, move-in year, and region improve predictions?
+
+**Outcome:** `M4`, the monthly mortgage payment in dollars.
+
+**Predictors:** `ppage` (age), `ppinc7` (income bracket), `pphhsize` (household size), `GH2` (when they moved into their home), and `ppreg4` (region).
+
+We also keep `shedid` to check for duplicates, `weight` for weighted summaries, and `M4_iflag`, which marks payments the Federal Reserve filled in for people who skipped the question. Definitions are in the [2025 SHED codebook](https://www.federalreserve.gov/consumerscommunities/files/SHED_2025codebook.pdf).
+
+**Plan:** clean the data (Sections 1–4), split it into training and test sets (5), explore it (6), fit four models that each add more predictors (7), check them (8–9), and compare them on the test set (10).
+
+```{r}
+library(tidyverse)
+library(tidymodels)
+library(knitr)
+
+data <- read.csv("data/data.csv")
+
+nrow(data)
+n_distinct(data$shedid)
+```
+
+The survey has **12,934** people, and each one has a different ID, so there is one row per person.
+
+## 1. Homeowners with a mortgage
+
+```{r}
+count(data, GH1) |> kable()
+
+owners <- data |>
+  filter(GH1 == "Own your home with a mortgage or loan") |>
+  select(shedid, weight, M4, M4_iflag, ppage, ppinc7, pphhsize, GH2, ppreg4)
+
+nrow(owners)
+colSums(is.na(owners))
+sum(duplicated(owners$shedid))
+```
+
+Only people who own their home with a mortgage were asked about payments, so we keep just them: **5,176** people. None of our columns have missing values, and there are no duplicate IDs.
+
+## 2. Monthly payments
+
+```{r}
+summary(owners$M4)
+
+owners |>
+  summarise(
+    zero = sum(M4 == 0),
+    under_100 = sum(M4 > 0 & M4 < 100),
+    over_10000 = sum(M4 >= 10000),
+    imputed = sum(M4_iflag == 1)
+  ) |>
+  kable()
+
+owners |>
+  group_by(zero_payment = M4 == 0) |>
+  summarise(people = n(), median_age = median(ppage)) |>
+  kable()
+```
+
+The median payment is **$1,500**, but a few answers look odd.
+
+- **95 people** said $0. That isn't a real monthly payment, so we remove them. They are older than the rest (median age 65 vs. 52), and some may have a reverse mortgage.
+- **21 people** pay $10,000 or more, including two at $19,999, the highest answer allowed. **18 people** pay between $1 and $99, which may be typos. We keep both groups for now and test whether they change the results in Section 8.
+- **228 payments** were filled in by the Federal Reserve. We keep them too.
+
+## 3. Income, move-in year, and region
+
+```{r}
+count(owners, ppinc7) |> kable()
+count(owners, GH2) |> kable()
+count(owners, ppreg4) |> kable()
+```
+
+Only 40 people earn under $10,000. That is too few to estimate well, so we merge them with the $10,000 to $24,999 group. "Less than $25,000" becomes the baseline, and every other income group is compared to it.
+
+For `GH2`, only 489 people moved in during 2024 or 2025, so we merge those two years into one group, "2024 or 2025". Moving in isn't always the same as getting the mortgage, since some people refinance later, but it's the closest the survey gets. For region, the Midwest is the baseline.
+
+## 4. Clean data set
+
+```{r}
+mortgage <- owners |>
+  filter(M4 > 0) |>
+  rename(
+    payment = M4,
+    age = ppage,
+    income = ppinc7,
+    household_size = pphhsize,
+    region = ppreg4
+  ) |>
+  mutate(
+    imputed = M4_iflag == 1,
+    income = if_else(
+      income %in% c("Less than $10,000", "$10,000 to $24,999"),
+      "Less than $25,000",
+      income
+    ),
+    income = factor(income, levels = c(
+      "Less than $25,000",
+      "$25,000 to $49,999",
+      "$50,000 to $74,999",
+      "$75,000 to $99,999",
+      "$100,000 to $149,999",
+      "$150,000 or more"
+    )),
+    moved_in = if_else(GH2 == "Before 2024", "Before 2024", "2024 or 2025"),
+    moved_in = factor(moved_in, levels = c("Before 2024", "2024 or 2025")),
+    region = factor(region, levels = c("Midwest", "Northeast", "South", "West"))
+  ) |>
+  select(shedid, weight, payment, imputed, age, income, household_size,
+         moved_in, region)
+
+glimpse(mortgage)
+
+nrow(mortgage)
+n_distinct(mortgage$shedid)
+sum(is.na(mortgage))
+
+count(mortgage, income) |> kable()
+count(mortgage, moved_in) |> kable()
+count(mortgage, region) |> kable()
+
+mortgage |>
+  select(payment, age, household_size) |>
+  summary()
+```
+
+The clean data has **5,081 homeowners**, one row each, with no missing values. The groups are uneven: the lowest income group has only 168 people, while about 40% earn $150,000 or more.
+
+## 5. Training and test sets
+
+```{r}
+set.seed(470)
+mortgage_split <- initial_split(mortgage, prop = 0.8)
+train <- training(mortgage_split)
+test <- testing(mortgage_split)
+
+nrow(train)
+nrow(test)
+```
+
+We put 80% of the people (4,064) in a training set and hold back 20% (1,017) as a test set. All exploring and model fitting uses the training set. The test set is used only once, in Section 10, to see how the models do on people they have never seen. Setting the seed gives the same split every time.
+
+## 6. Explore the training data
+
+### Age
+
+```{r}
+#| fig-width: 7
+#| fig-height: 4
+ggplot(train, aes(x = age, y = payment)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  coord_cartesian(ylim = c(0, 6000)) +
+  labs(x = "Age", y = "Monthly mortgage payment ($)",
+       subtitle = "Zoomed in to payments under $6,000") +
+  theme_minimal()
+
+train |>
+  mutate(age_group = cut(age, breaks = c(17, 29, 39, 49, 59, 69, 98),
+                         labels = c("18-29", "30-39", "40-49",
+                                    "50-59", "60-69", "70+"))) |>
+  group_by(age_group) |>
+  summarise(people = n(), mean_payment = mean(payment),
+            median_payment = median(payment)) |>
+  kable(digits = 0)
+```
+
+The blue line slopes down a little, but the points are spread out at every age, so age alone won't predict payments well. The table shows the median payment is highest for people in their 30s (**$1,754**) and lowest for people 70 and older (**$1,262**). People under 30 pay less than people in their 30s, so the pattern isn't a perfect straight line. We still use a straight line for age to keep the models simple.
+
+### Income and household size
+
+```{r}
+#| fig-width: 7
+#| fig-height: 4
+ggplot(train, aes(x = income, y = payment)) +
+  geom_boxplot(outlier.alpha = 0.2) +
+  coord_cartesian(ylim = c(0, 6000)) +
+  labs(x = "Household income", y = "Monthly mortgage payment ($)",
+       subtitle = "Zoomed in to payments under $6,000") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+
+train |>
+  group_by(household_size) |>
+  summarise(people = n(), mean_payment = mean(payment)) |>
+  kable(digits = 0)
+```
+
+Income shows a clearer pattern. The median payment goes from **$808** in the lowest group to **$2,018** in the highest, and most of the rise comes in the top two groups. Bigger households also pay a bit more: the mean goes from $1,507 for one person to $2,096 for four, then levels off.
+
+### Move-in year and region
+
+```{r}
+train |>
+  group_by(moved_in) |>
+  summarise(people = n(), median_payment = median(payment),
+            median_age = median(age)) |>
+  kable(digits = 0)
+
+train |>
+  group_by(region) |>
+  summarise(people = n(), median_payment = median(payment)) |>
+  kable(digits = 0)
+```
+
+This table gave us a new idea. People who moved in during 2024 or 2025 pay a median of **$2,200**, compared with **$1,500** for everyone else. They are also much younger (median age 40 vs. 53). So the age pattern above might really be about *when* people bought: younger owners bought more recently, when homes likely cost more. Model 4 tests this.
+
+Payments also differ by region, from a median of $1,305 in the Midwest to $1,800 in the West.
+
+## 7. Fit the models
+
+We fit four linear regression models. Each one adds predictors to the one before it, so we can see what each step adds. R-squared is the share of the differences in payments that a model explains, from 0 (nothing) to 1 (everything).
+
+### Model 1: Baseline
+
+```{r}
+baseline_fit <- linear_reg() |>
+  set_engine("lm") |>
+  fit(payment ~ 1, data = train)
+
+tidy(baseline_fit) |> kable(digits = 2)
+```
+
+The baseline uses no predictors. It guesses the training average, **$1,836**, for everyone. A useful model should beat this.
+
+### Model 2: Age only
+
+```{r}
+age_fit <- linear_reg() |>
+  set_engine("lm") |>
+  fit(payment ~ age, data = train)
+
+tidy(age_fit) |> kable(digits = 2)
+```
+
+Each extra year of age goes with an **$8.76** lower payment. The effect is real (small p-value) but small: someone 40 years older pays about $350 less.
+
+### Model 3: Age + income + household size
+
+```{r}
+full_fit <- linear_reg() |>
+  set_engine("lm") |>
+  fit(payment ~ age + income + household_size, data = train)
+
+tidy(full_fit) |> kable(digits = 2)
+```
+
+Each income coefficient compares that group to the lowest group (under $25,000), for people of the same age and household size. People earning $150,000 or more pay about **$1,032 more**, and the $100,000 to $149,999 group about $312 more. The three middle groups aren't clearly different from the lowest (p-values 0.50 to 0.66). Each extra person in the household adds about $35.
+
+The age effect shrinks to **$5.78** per year. Part of what looked like an age effect was really income.
+
+### Model 4: Adding move-in year and region
+
+```{r}
+extended_fit <- linear_reg() |>
+  set_engine("lm") |>
+  fit(payment ~ age + income + household_size + moved_in + region, data = train)
+
+tidy(extended_fit) |> kable(digits = 2)
+```
+
+People who moved in during 2024 or 2025 pay about **$900 more** than similar people who moved in earlier. That is almost as big as the gap for the top income group ($1,045). Compared with the Midwest, payments are about $581 higher in the West, $463 higher in the Northeast, and $234 higher in the South.
+
+The key change is age: its effect drops by half, to **$2.80** per year (p = 0.044). This supports the idea from Section 6. Older owners pay less mostly because they bought earlier, not because of their age itself.
+
+### Comparing the fits
+
+```{r}
+bind_rows(glance(age_fit), glance(full_fit), glance(extended_fit)) |>
+  select(r.squared) |>
+  mutate(model = c("Age only", "Age + income + household size",
+                   "Plus move-in year and region"), .before = 1) |>
+  kable(digits = 3)
+```
+
+Age alone explains less than 1% of the differences in payments. Adding income and household size raises this to 13%, and adding move-in year and region raises it to 19%. That is still low, which makes sense: the survey doesn't ask about home price or interest rate, the two biggest drivers of a mortgage payment.
+
+## 8. Check the residuals
+
+A residual is the actual payment minus the model's prediction. If the model fits well, residuals should be centered on zero with no clear pattern. We check Model 4, our best model.
+
+```{r}
+#| fig-width: 7
+#| fig-height: 4
+train_results <- augment(extended_fit, new_data = train)
+
+ggplot(train_results, aes(x = .pred, y = .resid)) +
+  geom_point(alpha = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(x = "Predicted payment ($)", y = "Residual ($)") +
+  theme_minimal()
+
+quantile(train_results$.resid, c(0.05, 0.5, 0.95))
+
+train_results |>
+  arrange(desc(abs(.resid))) |>
+  select(payment, .pred, .resid, age, income, moved_in, region) |>
+  head(5) |>
+  kable(digits = 0)
+```
+
+Most residuals sit near zero: 90% are between about **-$1,270 and +$1,690**. But the plot has a long tail upward. The model never predicts more than about $3,640, while a few people pay much more. The five biggest misses are all payments of $15,000 or more, including the two $19,999 answers. These large payments pull the average up, so for a typical person the model guesses a bit too high (the median residual is about -$177).
+
+To see whether these odd payments drive our results, we refit Model 4 without the payments under $100 or over $10,000 from Section 2.
+
+```{r}
+trimmed_fit <- linear_reg() |>
+  set_engine("lm") |>
+  fit(payment ~ age + income + household_size + moved_in + region,
+      data = filter(train, payment >= 100, payment < 10000))
+
+bind_rows(tidy(extended_fit) |> mutate(data = "All training rows"),
+          tidy(trimmed_fit) |> mutate(data = "Without unusual payments")) |>
+  filter(term %in% c("age", "income$150,000 or more", "moved_in2024 or 2025")) |>
+  select(data, term, estimate) |>
+  kable(digits = 2)
+```
+
+The results barely change. Age goes from -$2.80 to -$3.14 per year, recent movers from $900 to $840, and the top income group from $1,045 to $1,175. Since the story stays the same, we keep all the rows.
+
+## 9. Cross-validation on the training data
+
+One train/test split can be lucky or unlucky. Cross-validation gives a steadier estimate. It splits the training set into 10 parts, fits each model on 9 of them, and tests it on the part left out. This repeats 10 times, so every part is tested once.
+
+We measure error with RMSE (root mean squared error). It is roughly how far off a prediction is, in dollars. Lower is better.
+
+```{r}
+set.seed(470)
+folds <- vfold_cv(train, v = 10)
+
+cv_age <- fit_resamples(linear_reg(), payment ~ age, resamples = folds)
+cv_full <- fit_resamples(linear_reg(), payment ~ age + income + household_size,
+                         resamples = folds)
+cv_extended <- fit_resamples(linear_reg(),
+                             payment ~ age + income + household_size +
+                               moved_in + region,
+                             resamples = folds)
+
+bind_rows(
+  collect_metrics(cv_age) |> mutate(model = "Age only"),
+  collect_metrics(cv_full) |> mutate(model = "Age + income + household size"),
+  collect_metrics(cv_extended) |> mutate(model = "Plus move-in year and region")
+) |>
+  filter(.metric == "rmse") |>
+  select(model, mean_rmse = mean, std_err) |>
+  kable(digits = 1)
+```
+
+Average RMSE drops from **$1,325** with age only, to **$1,235** with income and household size, to **$1,195** with move-in year and region. The ranking matches what we saw in Section 7. The standard errors are around $100 because a few folds get more of the very large payments, which makes their errors much bigger. (The baseline is left out because `fit_resamples()` can't fit a model with no predictors.)
+
+## 10. Compare the models on the test set
+
+Now we use the test set for the first time.
+
+```{r}
+test_results <- bind_rows(
+  augment(baseline_fit, new_data = test) |> mutate(model = "Baseline (training mean)"),
+  augment(age_fit, new_data = test) |> mutate(model = "Age only"),
+  augment(full_fit, new_data = test) |> mutate(model = "Age + income + household size"),
+  augment(extended_fit, new_data = test) |> mutate(model = "Plus move-in year and region")
+)
+
+test_results |>
+  group_by(model) |>
+  summarise(test_rmse = rmse_vec(payment, .pred),
+            test_r_squared = rsq_vec(payment, .pred)) |>
+  arrange(desc(test_rmse)) |>
+  kable(digits = 3)
+
+# Share of very large payments in each set
+c(test = mean(test$payment >= 10000), train = mean(train$payment >= 10000))
+```
+
+The test results tell the same story. The baseline is off by about **$1,483**. Age alone improves that by only $10. Adding income and household size brings it to **$1,388**, and adding move-in year and region brings it to **$1,344**.
+
+Test R-squared (0.015, 0.124, 0.180) is close to training R-squared (0.009, 0.131, 0.190), so the models aren't overfitting. Test RMSE is higher than in cross-validation, partly because the test set has a larger share of payments over $10,000 (0.59% vs. 0.37%). The baseline has no R-squared because it predicts the same value for everyone.
+
+## Conclusion
+
+Payments do drop a little with age, but age alone barely helps predict them. Income matters much more, and so does when someone moved in: people who moved in during 2024 or 2025 are younger and pay about $900 more a month. Once move-in year is in the model, the age effect is cut in half. So the simple guess that "older people pay less" is mostly about older people having bought their homes earlier.
+
+**Limits:** Even the best model is off by about $1,340, since the survey doesn't ask about home price or interest rate. The models are unweighted, so they describe these survey respondents rather than all U.S. homeowners. And they show relationships, not causes.

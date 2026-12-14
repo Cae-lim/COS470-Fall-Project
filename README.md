@@ -6,12 +6,10 @@ Aubin Mugisha, and Caelin Limerick
 
 | File | What it is |
 |---|---|
-| `report.qmd` → `report.pdf` | Final report with both analyses (no code shown) |
+| `report.pdf` | Final report with both analyses (no code shown) |
 | `slides.qmd` → `slides.html` | Presentation slides with speaker notes |
-| `_bnpl-body.qmd` | Buy Now, Pay Later analysis (Caelin). Edit this file. |
-| `_mortgage-body.qmd` | Mortgage analysis (Aubin). Edit this file. |
-| `bnpl.qmd` → `bnpl.pdf` | Full BNPL analysis with code |
-| `mortgage.qmd` → `mortgage.html` | Full mortgage analysis with code |
+| `bnpl.qmd` → `bnpl.pdf` | Buy Now, Pay Later analysis with code (Caelin) |
+| `mortgage.qmd` → `mortgage.html` | Mortgage analysis with code (Aubin) |
 | `slides.scss` | Slide theme |
 | `data/data.csv` | 2025 SHED public data |
 

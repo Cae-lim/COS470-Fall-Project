@@ -2764,8 +2764,6 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </figure>
 </div>
 </div>
-</div>
-<div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb39"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>train <span class="sc">|&gt;</span></span>
 <span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(household_size) <span class="sc">|&gt;</span></span>
 <span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">people =</span> <span class="fu">n</span>(), <span class="at">mean_payment =</span> <span class="fu">mean</span>(payment)) <span class="sc">|&gt;</span></span>
@@ -3236,8 +3234,6 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </figure>
 </div>
 </div>
-</div>
-<div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb48"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="fu">quantile</span>(train_results<span class="sc">$</span>.resid, <span class="fu">c</span>(<span class="fl">0.05</span>, <span class="fl">0.5</span>, <span class="fl">0.95</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
 <pre><code>        5%        50%        95% 
@@ -3484,8 +3480,6 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </tbody>
 </table>
 </div>
-</div>
-<div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb54"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb54-1"><a href="#cb54-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Share of very large payments in each set</span></span>
 <span id="cb54-2"><a href="#cb54-2" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">test =</span> <span class="fu">mean</span>(test<span class="sc">$</span>payment <span class="sc">&gt;=</span> <span class="dv">10000</span>), <span class="at">train =</span> <span class="fu">mean</span>(train<span class="sc">$</span>payment <span class="sc">&gt;=</span> <span class="dv">10000</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output cell-output-stdout">
