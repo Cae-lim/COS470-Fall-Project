@@ -1,36 +1,427 @@
 ---
 title: "Buy Now Pay Later"
-format: html
+format:
+  html:
+    embed-resources: true
+execute:
+  message: false
+  warning: false
 ---
 
-# Factors influencing the use of Buy Now Pay Later
+# When is Buy Now Pay Later the only way to afford a purchase?
 
 ## Background
 
+**Research question:** Among adults who used BNPL in the past year, how are age, income,
+emergency savings, and credit card ownership related to saying it was the only way they
+could afford their most recent purchase? We then ask whether being unable to cover a $400
+emergency and credit card balance habits add to the picture.
+
 ### The Dataset
 
+Data come from the 2025 Survey of Household Economics and Decisionmaking (SHED).
+
+| Variable | SHED variable | Role |
+|---|---|---|
+| `only_way` | `BNPL4_e` | Outcome |
+| `age` | `ppage` | Predictor |
+| `income` | `ppinc7` | Predictor |
+| `emergency_savings` | `EF1` | Predictor |
+| `cannot_cover_400` | `EF3_h` | Predictor |
+| `card_habits` | `C2A`, `C4A` | Predictor |
+
 ```{r}
-#| label: "setup"
+#| label: setup
 
 library(tidyverse)
-library(dplyr)
+library(tidymodels)
 
-data <- read.csv("data/data.csv")
+data <- read_csv(
+  "data/data.csv",
+) |>
+  select(shedid, weight, ppage, ppinc7, EF1, EF3_h, C2A, C4A, BNPL1, BNPL4_e)
 
-data_clean <- data |>
-  select(shedid, weight, L0C, B2, B3, ppage, ppemploy, pphhsize, ppmarit5, pprent, ppstaten, ppinc7, ppfsasset, C4A, BNPL1, BNPL3, BNPL4_a, BNPL4_b, BNPL4_c, BNPL4_d, BNPL4_e, BNPL4_f, BNPL4_g, D1G, SL21, D1I) |>
-  rename(children_in_household = L0C, financial_situation = B2, financial_situation_change = B3, age = ppage, employed = ppemploy, household_size = pphhsize, married = ppmarit5, renter = pprent, state = ppstaten, household_income = ppinc7, savings_and_assets = ppfsasset, frequency_of_unpaid_cc_balance = C4A, bnpl = BNPL1, late_bnpl_payment = BNPL3, student = D1G, student_loans = SL21, retired = D1I, 'bp avoid interest' = BNPL4_a, 'bp spread out payments' = BNPL4_b, 'bp wanted fixed number of payments' = BNPL4_c, 'bp convenience' = BNPL4_d, 'bp only way to afford' = BNPL4_e, 'bp only accepted paymeny' = BNPL4_f, 'bp did not want to use credit card' = BNPL4_g) |>
-  pivot_longer(
-    cols = starts_with("bp "),
-    names_to = "bnpl reason",
-    names_prefix = "bp ",
-    values_to = "response",
-    values_drop_na = TRUE
-  ) |>
-  mutate(across(where(is.character), as.factor)) |>
-  mutate(bnpl = recode(bnpl, No = FALSE, Yes = TRUE)) |>
-  mutate(student = recode(student, "No" = FALSE, "Yes" = TRUE)) |>
-  mutate(student_loans = recode(student_loans, No = FALSE, Yes = TRUE))
-# glimpse(data)
-glimpse(data_clean)
+glimpse(data)
 ```
+
+## Data transformation
+
+We keep one row per BNPL user. `"No"` is listed first in the outcome factor, so
+`"Yes"` is the second level. This is what logistic regression models expect, and is why we use
+`event_level = "second"`.
+
+```{r}
+#| label: clean
+
+income_levels <- c(
+  "Less than $10,000", "$10,000 to $24,999", "$25,000 to $49,999",
+  "$50,000 to $74,999", "$75,000 to $99,999", "$100,000 to $149,999",
+  "$150,000 or more"
+)
+
+bnpl_users <- data |>
+  filter(BNPL1 == "Yes") |>
+  filter(BNPL4_e %in% c("Yes", "No")) |>
+  transmute(
+    shedid,
+    weight,
+    age = ppage,
+    income = factor(ppinc7, levels = income_levels),
+    income_score = as.integer(income),
+    emergency_savings = factor(EF1, levels = c("No", "Yes")),
+    credit_card = factor(C2A, levels = c("No", "Yes")),
+    cannot_cover_400 = factor(EF3_h, levels = c("No", "Yes")),
+    # C4A is only asked to card holders so no card is from C2A
+    card_habits = case_when(
+      C2A == "No" ~ "No card",
+      str_starts(C4A, "Never") ~ "Pays in full",
+      C4A %in% c("Once", "Some of the time") ~ "Carried once/sometimes",
+      C4A == "Most or all of the time" ~ "Carries most/all of the time"
+    ) |>
+      factor(levels = c("Pays in full", "Carried once/sometimes",
+                        "Carries most/all of the time", "No card")),
+    only_way = factor(BNPL4_e, levels = c("No", "Yes"))
+  )
+
+glimpse(bnpl_users)
+```
+
+## Modeling
+
+### Splits
+
+```{r}
+#| label: split
+
+set.seed(2025)
+bnpl_split <- initial_split(bnpl_users, prop = 0.75, strata = only_way)
+bnpl_train <- training(bnpl_split)
+bnpl_test  <- testing(bnpl_split)
+bnpl_folds <- vfold_cv(bnpl_train, v = 10, strata = only_way)
+
+bnpl_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity, brier_class)
+```
+
+### How we test whether the new predictors help
+
+| Predictor set | Predictors |
+|---|---|
+| Original | age, income, emergency savings, credit card |
+| With new | age, income, emergency savings, \$400 emergency, card habits |
+
+`card_habits` replaces `credit_card` because it already records who has no card.
+
+1. Fit logistic and KNN models on both sets of predictors, using the same
+training data
+3. Compare cross-validated ROC AUC. 
+4. Check the result on the test set.
+
+### Step 1: Logistic regression
+
+Using a logistic model since the outcome is yes or no
+
+```{r}
+#| label: logistic
+
+make_log_wf <- function(formula) {
+  log_recipe <- recipe(formula, data = bnpl_train) |>
+    step_relevel(income, ref_level = "$50,000 to $74,999") |> # center middle income group
+    step_mutate(age = age / 10) # odds per 10 year groups
+
+  workflow() |>
+    add_recipe(log_recipe) |>
+    add_model(logistic_reg() |> set_engine("glm"))
+}
+
+original_log_wf <- make_log_wf(
+  only_way ~ age + income + emergency_savings + credit_card)
+log_wf <- make_log_wf(
+  only_way ~ age + income + emergency_savings + cannot_cover_400 + card_habits)
+
+fit_cv <- function(wf) {
+  fit_resamples(wf, bnpl_folds, metrics = bnpl_metrics,
+                control = control_resamples(event_level = "second"))
+}
+
+original_log_cv <- fit_cv(original_log_wf)
+log_cv <- fit_cv(log_wf)
+```
+
+### Step 2: K nearest neighbors
+
+KNN is based on distances, so all predictors are made numeric and put on the same scale.
+
+```{r}
+#| label: knn-tune
+
+knn_spec <- nearest_neighbor(neighbors = tune(), weight_func = "rectangular") |>
+  set_engine("kknn") |>
+  set_mode("classification")
+
+make_knn_wf <- function(formula) {
+  knn_recipe <- recipe(formula, data = bnpl_train) |>
+    step_dummy(all_nominal_predictors()) |>
+    step_normalize(all_numeric_predictors())
+
+  workflow() |>
+    add_recipe(knn_recipe) |>
+    add_model(knn_spec)
+}
+
+original_knn_wf <- make_knn_wf(
+  only_way ~ age + income_score + emergency_savings + credit_card)
+knn_wf <- make_knn_wf(
+  only_way ~ age + income_score + emergency_savings + cannot_cover_400 + card_habits)
+
+tune_knn <- function(wf) {
+  tune_grid(wf, bnpl_folds,
+            grid = tibble(neighbors = seq(5, 255, by = 10)),
+            metrics = bnpl_metrics,
+            control = control_grid(event_level = "second"))
+}
+
+original_knn_tune <- tune_knn(original_knn_wf)
+knn_tune <- tune_knn(knn_wf)
+
+# different models might have different best Ks
+original_best_k <- select_best(original_knn_tune, metric = "roc_auc")
+best_k <- select_best(knn_tune, metric = "roc_auc")
+
+bind_rows("Original" = original_best_k, "With new" = best_k, .id = "predictors")
+
+list("Original" = original_knn_tune, "With new" = knn_tune) |>
+  map(collect_metrics) |>
+  list_rbind(names_to = "predictors") |>
+  filter(.metric == "roc_auc") |>
+  ggplot(aes(neighbors, mean, color = predictors)) +
+  geom_line() +
+  geom_point() +
+  labs(x = "Neighbors (k)", y = "Mean ROC AUC", color = "Predictors")
+```
+
+### Step 3: Compare on cross-validation
+
+For KNN, we keep only the results at each set's best k.
+
+```{r}
+#| label: compare-predictors
+
+set_levels <- c("Original", "With new")
+
+fold_auc <- function(results, model, predictors, k = NULL) {
+  # collect auc
+  out <- collect_metrics(results, summarize = FALSE) |>
+    filter(.metric == "roc_auc")
+  
+  # select for best k value only if knn
+  if (!is.null(k)) out <- filter(out, neighbors == k)
+  
+  # rename cols
+  out |> transmute(model = model, predictors = predictors, id, auc = .estimate)
+}
+
+cv_auc <- bind_rows(
+  fold_auc(original_log_cv, "Logistic regression", "Original"),
+  fold_auc(log_cv, "Logistic regression", "With new"),
+  fold_auc(original_knn_tune, "KNN", "Original", original_best_k$neighbors),
+  fold_auc(knn_tune, "KNN", "With new", best_k$neighbors)
+) |>
+  mutate(predictors = factor(predictors, levels = set_levels))
+
+cv_comparison <- cv_auc |>
+  pivot_wider(names_from = predictors, values_from = auc) |>
+  mutate(change = `With new` - Original) |>
+  summarise(
+    Original = mean(Original),
+    `With new` = mean(`With new`),
+    Change = mean(change),
+    `Folds improved` = sum(change > 0),
+    .by = model
+  )
+
+cv_comparison
+```
+
+### Step 4: Check on the test set
+
+```{r}
+#| label: test
+
+original_knn_final <- finalize_workflow(original_knn_wf, original_best_k)
+final_knn_wf <- finalize_workflow(knn_wf, best_k)
+
+fit_test <- function(wf) {
+  last_fit(wf, bnpl_split, metrics = bnpl_metrics,
+           control = control_last_fit(event_level = "second"))
+}
+
+results <- list(
+  "Logistic regression_Original" = fit_test(original_log_wf),
+  "Logistic regression_With new" = fit_test(log_wf),
+  "KNN_Original" = fit_test(original_knn_final),
+  "KNN_With new" = fit_test(final_knn_wf)
+)
+
+test_table <- results |>
+  map(collect_metrics) |>
+  list_rbind(names_to = "name") |>
+  separate_wider_delim(name, "_", names = c("model", "predictors")) |>
+  select(model, predictors, .metric, .estimate) |>
+  pivot_wider(names_from = .metric, values_from = .estimate)
+
+test_table
+
+# compare to accuracy from  guessing the most common answer
+majority <- bnpl_train |> count(only_way) |> slice_max(n) |> pull(only_way)
+baseline <- mean(bnpl_test$only_way == majority)
+baseline
+
+results |>
+  map(collect_predictions) |>
+  list_rbind(names_to = "name") |>
+  separate_wider_delim(name, "_", names = c("model", "predictors")) |>
+  group_by(model, predictors) |>
+  roc_curve(only_way, .pred_Yes, event_level = "second") |>
+  ggplot(aes(1 - specificity, sensitivity, color = predictors)) +
+  geom_path() +
+  geom_abline(linetype = "dashed") +
+  facet_wrap(~ model) +
+  coord_equal() +
+  labs(x = "1 - specificity", y = "Sensitivity", color = "Predictors")
+```
+
+## Findings
+
+ROC AUC is our main measure, and it is higher with the new predictors. so ee interpret those
+models. Accuracy at the 0.5 cutoff did not improve on the test set (see Conclusions).
+We refit on the whole dataset, including the original logistic model for comparison.
+
+Our ROC AUC is higher on the new predictors so we will interpret just those models.
+Accuracy did not improve however. We also refit on the whole dataset.
+
+```{r}
+#| label: refit
+
+# new models
+log_full <- fit(log_wf, bnpl_users)
+knn_full <- fit(final_knn_wf, bnpl_users)
+
+# original logistic model so the odds ratios can be compared 
+original_log_full <- fit(original_log_wf, bnpl_users)
+```
+
+### Odds ratios
+
+```{r}
+#| label: fig-odds
+#| fig-cap: "Logistic regression odds ratios with 95% confidence intervals, original and new predictors"
+
+tidy_odds <- function(model) {
+  model |>
+    extract_fit_parsnip() |>
+    tidy(exponentiate = TRUE, conf.int = TRUE) |>
+    filter(term != "(Intercept)") |>
+    mutate(term = case_when(
+      term == "age" ~ "Age (per 10 years)",
+      term == "emergency_savingsYes" ~ "Has emergency savings",
+      term == "credit_cardYes" ~ "Has a credit card",
+      term == "cannot_cover_400Yes" ~ "Cannot cover $400",
+      str_starts(term, "card_habits") ~
+        paste(str_remove(term, "^card_habits"), "(vs pays in full)"),
+      .default = paste(str_remove(term, "^income"), "(vs $50k-74,999)")
+    ))
+}
+
+odds <- list("Original" = original_log_full, "With new" = log_full) |>
+  map(tidy_odds) |>
+  list_rbind(names_to = "predictors")
+
+odds |>
+  ggplot(aes(estimate, fct_reorder(term, estimate), color = predictors)) +
+  geom_vline(xintercept = 1, linetype = "dashed") +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high),
+                  position = position_dodge(width = 0.6)) +
+  scale_x_log10() +
+  labs(x = "Odds ratio (log scale)", y = NULL, color = "Predictors")
+```
+
+### Predicted probabilities from both models
+
+```{r}
+#| label: fig-predicted
+#| fig-cap: "Predicted probability of answering Yes, household income $50,000-74,999"
+
+new_people <- expand_grid(
+  age = 18:80,
+  emergency_savings = factor(c("No", "Yes"), levels = c("No", "Yes")),
+  cannot_cover_400 = factor(c("No", "Yes"), levels = c("No", "Yes")),
+  card_habits = factor(levels(bnpl_users$card_habits),
+                       levels = levels(bnpl_users$card_habits))
+) |>
+  mutate(income = factor("$50,000 to $74,999", levels = income_levels),
+         income_score = 4L)
+
+list("Logistic regression" = log_full, "KNN" = knn_full) |>
+  map(\(model) bind_cols(new_people, predict(model, new_people, type = "prob"))) |>
+  list_rbind(names_to = "model") |>
+  ggplot(aes(age, .pred_Yes, color = emergency_savings, linetype = cannot_cover_400)) +
+  geom_line(linewidth = 0.9) +
+  facet_grid(model ~ card_habits, labeller = label_wrap_gen(18)) +
+  scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
+  labs(x = "Age", y = "Predicted probability of Yes",
+       color = "Emergency savings", linetype = "Cannot cover $400") +
+  theme_minimal()
+```
+
+
+## Conclusions {.smaller}
+
+```{r}
+#| label: numbers
+#| include: false
+
+# helper function for including percentages in text
+pct <- function(x) sprintf("%.0f%%", 100 * x)
+
+# weighted share who said "Yes"
+share_only_way <- weighted.mean(bnpl_users$only_way == "Yes", bnpl_users$weight)
+
+share_400 <- bnpl_users |>
+  summarise(share = weighted.mean(only_way == "Yes", weight), .by = cannot_cover_400)
+share_cannot <- share_400$share[share_400$cannot_cover_400 == "Yes"]
+share_can <- share_400$share[share_400$cannot_cover_400 == "No"]
+
+# look up one odds ratio
+or_for <- function(label, set = "With new") {
+  odds$estimate[odds$term == label & odds$predictors == set]
+}
+
+# look up one cross-validation 
+cv_value <- function(model, column) {
+  cv_comparison[[column]][cv_comparison$model == model]
+}
+
+# look up pne test result
+test_value <- function(model, predictors, column) {
+  test_table[[column]][test_table$model == model & test_table$predictors == predictors]
+}
+```
+
+
+On the test set, AUC rose slightly for both models, but accuracy, sensitivity, and specificity were all lower with the new predictors.
+
+- **Emergency savings** is strongly related in both models: about `r pct(1 - or_for("Has emergency savings", "Original"))`
+  lower odds with savings in the original model and `r pct(1 - or_for("Has emergency savings"))` in the new one.
+  
+- **Being unable to cover a \$400 emergency** causes about `r sprintf("%.1f", or_for("Cannot cover $400"))` times the odds to say yes. The weighted share was `r pct(share_cannot)`, compared with `r pct(share_can)` for everyone else.
+
+- **Credit card habits** provide more insight than just ownership or not. Compared with people who pay in full, odds are about `r sprintf("%.1f", or_for("Carried once/sometimes (vs pays in full)"))` times higher if you carried a balance once or sometimes, `r sprintf("%.1f", or_for("Carries most/all of the time (vs pays in full)"))` times for most or all of the time, and `r sprintf("%.1f", or_for("No card (vs pays in full)"))` times for no card.
+
+- **Income** differs mainly for those with very high or low incomes.
+
+- **Age** has the same association in both models. About `r pct(1 - or_for("Age (per 10 years)", "Original"))` lower odds for every 10 years older you get.
+
+
+## Limitations
+
+These are correlations, which may not mean causation. The answers are self-reported. There is some overlap between emergency savings, and being able to afford a $400 emergency.
