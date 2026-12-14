@@ -1,0 +1,7 @@
+.DS_Store
+.Rhistory
+.quarto/
+*_files/
+*.rmarkdown
+*.knit.md
+Rplots.pdf

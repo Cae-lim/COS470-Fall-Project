@@ -2,6 +2,19 @@
 
 Aubin Mugisha, and Caelin Limerick
 
+## Files
+
+| File | What it is |
+|---|---|
+| `report.qmd` → `report.pdf` | Final report with both analyses (no code shown) |
+| `slides.qmd` → `slides.html` | Presentation slides with speaker notes |
+| `_bnpl-body.qmd` | Buy Now, Pay Later analysis (Caelin). Edit this file. |
+| `_mortgage-body.qmd` | Mortgage analysis (Aubin). Edit this file. |
+| `bnpl.qmd` → `bnpl.pdf` | Full BNPL analysis with code |
+| `mortgage.qmd` → `mortgage.html` | Full mortgage analysis with code |
+| `slides.scss` | Slide theme |
+| `data/data.csv` | 2025 SHED public data |
+
 ## Project Proposal
 
 Our project will focus on the 2025 Survey of Household Economics and Decisonmaking (SHED).
