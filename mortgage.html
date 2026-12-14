@@ -112,11 +112,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </header>
 
 
+<p>A mortgage is often a family’s biggest monthly bill. We wanted to know who pays the most. A common guess is that payments go down as people get older, because older owners have paid down their loans. We test that guess and look at what else matters.</p>
 <p>The data is the Federal Reserve’s 2025 Survey of Household Economics and Decisionmaking (SHED), a yearly survey about the finances of U.S. adults.</p>
 <p><strong>Question:</strong> Among homeowners with a mortgage, how do monthly payments change with age? Do income, household size, move-in year, and region improve predictions?</p>
 <p><strong>Outcome:</strong> <code>M4</code>, the monthly mortgage payment in dollars.</p>
 <p><strong>Predictors:</strong> <code>ppage</code> (age), <code>ppinc7</code> (income bracket), <code>pphhsize</code> (household size), <code>GH2</code> (when they moved into their home), and <code>ppreg4</code> (region).</p>
 <p>We also keep <code>shedid</code> to check for duplicates, <code>weight</code> for weighted summaries, and <code>M4_iflag</code>, which marks payments the Federal Reserve filled in for people who skipped the question. Definitions are in the <a href="https://www.federalreserve.gov/consumerscommunities/files/SHED_2025codebook.pdf">2025 SHED codebook</a>.</p>
+<p><strong>Plan:</strong> clean the data (Sections 1–4), split it into training and test sets (5), explore it (6), fit four models that each add more predictors (7), check them (8–9), and compare them on the test set (10).</p>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tidyverse)</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(tidymodels)</span>
@@ -133,6 +135,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <pre><code>[1] 12934</code></pre>
 </div>
 </div>
+<p>The survey has <strong>12,934</strong> people, and each one has a different ID, so there is one row per person.</p>
 <section id="homeowners-with-a-mortgage" class="level2">
 <h2 class="anchored" data-anchor-id="homeowners-with-a-mortgage">1. Homeowners with a mortgage</h2>
 <div class="cell">
@@ -185,7 +188,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <pre><code>[1] 0</code></pre>
 </div>
 </div>
-<p><strong>5,176</strong> of the <strong>12,934</strong> respondents own their home with a mortgage. Only they were asked about payments. This group has no missing values or duplicate IDs.</p>
+<p>Only people who own their home with a mortgage were asked about payments, so we keep just them: <strong>5,176</strong> people. None of our columns have missing values, and there are no duplicate IDs.</p>
 </section>
 <section id="monthly-payments" class="level2">
 <h2 class="anchored" data-anchor-id="monthly-payments">2. Monthly payments</h2>
@@ -251,8 +254,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </table>
 </div>
 </div>
-<p>The median payment is <strong>$1,500</strong>. <strong>95 people</strong> reported $0, which isn’t a real monthly payment, so we remove them. They are older than the rest (median age 65 vs.&nbsp;52), and some may have a reverse mortgage.</p>
-<p>We keep the other odd values: 21 payments of $10,000 or more (two at $19,999, the codebook maximum) and 18 between $1 and $99, which may be typos. We check them again in Section 8. The 228 payments filled in by the Federal Reserve also stay.</p>
+<p>The median payment is <strong>$1,500</strong>, but a few answers look odd.</p>
+<ul>
+<li><strong>95 people</strong> said $0. That isn’t a real monthly payment, so we remove them. They are older than the rest (median age 65 vs.&nbsp;52), and some may have a reverse mortgage.</li>
+<li><strong>21 people</strong> pay $10,000 or more, including two at $19,999, the highest answer allowed. <strong>18 people</strong> pay between $1 and $99, which may be typos. We keep both groups for now and test whether they change the results in Section 8.</li>
+<li><strong>228 payments</strong> were filled in by the Federal Reserve. We keep them too.</li>
+</ul>
 </section>
 <section id="income-move-in-year-and-region" class="level2">
 <h2 class="anchored" data-anchor-id="income-move-in-year-and-region">3. Income, move-in year, and region</h2>
@@ -353,8 +360,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </table>
 </div>
 </div>
-<p>Only 40 mortgage holders earn under $10,000, too few for their own coefficient, so we merge them with the $10,000 to $24,999 group. The groups are ordered from lowest to highest, so “Less than $25,000” is the baseline.</p>
-<p><code>GH2</code> has only three answers: 2024, 2025, or before 2024. Just 489 people moved in during 2024 or 2025, so we merge those two years. Moving in isn’t always the same as getting the mortgage (some people refinance), but it’s the closest the survey gets. The Midwest is the baseline region.</p>
+<p>Only 40 people earn under $10,000. That is too few to estimate well, so we merge them with the $10,000 to $24,999 group. “Less than $25,000” becomes the baseline, and every other income group is compared to it.</p>
+<p>For <code>GH2</code>, only 489 people moved in during 2024 or 2025, so we merge those two years into one group, “2024 or 2025”. Moving in isn’t always the same as getting the mortgage, since some people refinance later, but it’s the closest the survey gets. For region, the Midwest is the baseline.</p>
 </section>
 <section id="clean-data-set" class="level2">
 <h2 class="anchored" data-anchor-id="clean-data-set">4. Clean data set</h2>
@@ -516,7 +523,7 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
  Max.   :19999   Max.   :98.0   Max.   :10.000  </code></pre>
 </div>
 </div>
-<p>The clean data has <strong>5,081 homeowners</strong>, one row each, with no missing values. The smallest income group has 168 people, while about 40% are in the $150,000 or more group.</p>
+<p>The clean data has <strong>5,081 homeowners</strong>, one row each, with no missing values. The groups are uneven: the lowest income group has only 168 people, while about 40% earn $150,000 or more.</p>
 </section>
 <section id="training-and-test-sets" class="level2">
 <h2 class="anchored" data-anchor-id="training-and-test-sets">5. Training and test sets</h2>
@@ -535,10 +542,12 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 <pre><code>[1] 1017</code></pre>
 </div>
 </div>
-<p>Models are fit on the training set. The test set is only used at the end. The seed keeps the split the same every run.</p>
+<p>We put 80% of the people (4,064) in a training set and hold back 20% (1,017) as a test set. All exploring and model fitting uses the training set. The test set is used only once, in Section 10, to see how the models do on people they have never seen. Setting the seed gives the same split every time.</p>
 </section>
 <section id="explore-the-training-data" class="level2">
 <h2 class="anchored" data-anchor-id="explore-the-training-data">6. Explore the training data</h2>
+<section id="age" class="level3">
+<h3 class="anchored" data-anchor-id="age">Age</h3>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb36"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(train, <span class="fu">aes</span>(<span class="at">x =</span> age, <span class="at">y =</span> payment)) <span class="sc">+</span></span>
 <span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
@@ -613,7 +622,10 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </table>
 </div>
 </div>
-<p>Payments are spread out at every age, and the pattern isn’t a straight line. The median peaks at <strong>$1,754</strong> for people in their 30s and falls to <strong>$1,262</strong> for people 70 and older. People under 30 also pay less than people in their 30s. We still use a straight line for age to keep the models simple.</p>
+<p>The blue line slopes down a little, but the points are spread out at every age, so age alone won’t predict payments well. The table shows the median payment is highest for people in their 30s (<strong>$1,754</strong>) and lowest for people 70 and older (<strong>$1,262</strong>). People under 30 pay less than people in their 30s, so the pattern isn’t a perfect straight line. We still use a straight line for age to keep the models simple.</p>
+</section>
+<section id="income-and-household-size" class="level3">
+<h3 class="anchored" data-anchor-id="income-and-household-size">Income and household size</h3>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb38"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(train, <span class="fu">aes</span>(<span class="at">x =</span> income, <span class="at">y =</span> payment)) <span class="sc">+</span></span>
 <span id="cb38-2"><a href="#cb38-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_boxplot</span>(<span class="at">outlier.alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
@@ -697,7 +709,10 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </table>
 </div>
 </div>
-<p>Payments rise with income, from a median of $808 in the lowest group to $2,018 in the highest, with most of the jump in the top two groups. By household size, the mean rises from $1,507 for one person to $2,096 for four, then levels off.</p>
+<p>Income shows a clearer pattern. The median payment goes from <strong>$808</strong> in the lowest group to <strong>$2,018</strong> in the highest, and most of the rise comes in the top two groups. Bigger households also pay a bit more: the mean goes from $1,507 for one person to $2,096 for four, then levels off.</p>
+</section>
+<section id="move-in-year-and-region" class="level3">
+<h3 class="anchored" data-anchor-id="move-in-year-and-region">Move-in year and region</h3>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb40"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a>train <span class="sc">|&gt;</span></span>
 <span id="cb40-2"><a href="#cb40-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(moved_in) <span class="sc">|&gt;</span></span>
@@ -768,28 +783,21 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </table>
 </div>
 </div>
-<p>People who moved in during 2024 or 2025 pay a median of <strong>$2,200</strong>, compared with <strong>$1,500</strong> for everyone else, and they are much younger (median age 40 vs.&nbsp;53). This could explain part of the age pattern: younger owners bought more recently, when homes likely cost more. By region, the median goes from $1,305 in the Midwest to $1,800 in the West.</p>
+<p>This table gave us a new idea. People who moved in during 2024 or 2025 pay a median of <strong>$2,200</strong>, compared with <strong>$1,500</strong> for everyone else. They are also much younger (median age 40 vs.&nbsp;53). So the age pattern above might really be about <em>when</em> people bought: younger owners bought more recently, when homes likely cost more. Model 4 tests this.</p>
+<p>Payments also differ by region, from a median of $1,305 in the Midwest to $1,800 in the West.</p>
+</section>
 </section>
 <section id="fit-the-models" class="level2">
 <h2 class="anchored" data-anchor-id="fit-the-models">7. Fit the models</h2>
+<p>We fit four linear regression models. Each one adds predictors to the one before it, so we can see what each step adds. R-squared is the share of the differences in payments that a model explains, from 0 (nothing) to 1 (everything).</p>
+<section id="model-1-baseline" class="level3">
+<h3 class="anchored" data-anchor-id="model-1-baseline">Model 1: Baseline</h3>
 <div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb42"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb42-1"><a href="#cb42-1" aria-hidden="true" tabindex="-1"></a>baseline_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
 <span id="cb42-2"><a href="#cb42-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
 <span id="cb42-3"><a href="#cb42-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> <span class="dv">1</span>, <span class="at">data =</span> train)</span>
 <span id="cb42-4"><a href="#cb42-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a>age_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
-<span id="cb42-6"><a href="#cb42-6" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb42-7"><a href="#cb42-7" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> age, <span class="at">data =</span> train)</span>
-<span id="cb42-8"><a href="#cb42-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb42-9"><a href="#cb42-9" aria-hidden="true" tabindex="-1"></a>full_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
-<span id="cb42-10"><a href="#cb42-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb42-11"><a href="#cb42-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size, <span class="at">data =</span> train)</span>
-<span id="cb42-12"><a href="#cb42-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb42-13"><a href="#cb42-13" aria-hidden="true" tabindex="-1"></a>extended_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
-<span id="cb42-14"><a href="#cb42-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb42-15"><a href="#cb42-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size <span class="sc">+</span> moved_in <span class="sc">+</span> region, <span class="at">data =</span> train)</span>
-<span id="cb42-16"><a href="#cb42-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb42-17"><a href="#cb42-17" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(baseline_fit) <span class="sc">|&gt;</span> <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb42-5"><a href="#cb42-5" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(baseline_fit) <span class="sc">|&gt;</span> <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
@@ -812,7 +820,17 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </tbody>
 </table>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb43"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(age_fit) <span class="sc">|&gt;</span> <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p>The baseline uses no predictors. It guesses the training average, <strong>$1,836</strong>, for everyone. A useful model should beat this.</p>
+</section>
+<section id="model-2-age-only" class="level3">
+<h3 class="anchored" data-anchor-id="model-2-age-only">Model 2: Age only</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb43"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb43-1"><a href="#cb43-1" aria-hidden="true" tabindex="-1"></a>age_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
+<span id="cb43-2"><a href="#cb43-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb43-3"><a href="#cb43-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> age, <span class="at">data =</span> train)</span>
+<span id="cb43-4"><a href="#cb43-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb43-5"><a href="#cb43-5" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(age_fit) <span class="sc">|&gt;</span> <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
@@ -842,7 +860,17 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </tbody>
 </table>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb44"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(full_fit) <span class="sc">|&gt;</span> <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p>Each extra year of age goes with an <strong>$8.76</strong> lower payment. The effect is real (small p-value) but small: someone 40 years older pays about $350 less.</p>
+</section>
+<section id="model-3-age-income-household-size" class="level3">
+<h3 class="anchored" data-anchor-id="model-3-age-income-household-size">Model 3: Age + income + household size</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb44"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a>full_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
+<span id="cb44-2"><a href="#cb44-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb44-3"><a href="#cb44-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size, <span class="at">data =</span> train)</span>
+<span id="cb44-4"><a href="#cb44-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb44-5"><a href="#cb44-5" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(full_fit) <span class="sc">|&gt;</span> <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
@@ -914,7 +942,18 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </tbody>
 </table>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb45"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(extended_fit) <span class="sc">|&gt;</span> <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<p>Each income coefficient compares that group to the lowest group (under $25,000), for people of the same age and household size. People earning $150,000 or more pay about <strong>$1,032 more</strong>, and the $100,000 to $149,999 group about $312 more. The three middle groups aren’t clearly different from the lowest (p-values 0.50 to 0.66). Each extra person in the household adds about $35.</p>
+<p>The age effect shrinks to <strong>$5.78</strong> per year. Part of what looked like an age effect was really income.</p>
+</section>
+<section id="model-4-adding-move-in-year-and-region" class="level3">
+<h3 class="anchored" data-anchor-id="model-4-adding-move-in-year-and-region">Model 4: Adding move-in year and region</h3>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb45"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb45-1"><a href="#cb45-1" aria-hidden="true" tabindex="-1"></a>extended_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
+<span id="cb45-2"><a href="#cb45-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb45-3"><a href="#cb45-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size <span class="sc">+</span> moved_in <span class="sc">+</span> region, <span class="at">data =</span> train)</span>
+<span id="cb45-4"><a href="#cb45-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb45-5"><a href="#cb45-5" aria-hidden="true" tabindex="-1"></a><span class="fu">tidy</span>(extended_fit) <span class="sc">|&gt;</span> <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
@@ -1014,8 +1053,15 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </tbody>
 </table>
 </div>
+</div>
+<p>People who moved in during 2024 or 2025 pay about <strong>$900 more</strong> than similar people who moved in earlier. That is almost as big as the gap for the top income group ($1,045). Compared with the Midwest, payments are about $581 higher in the West, $463 higher in the Northeast, and $234 higher in the South.</p>
+<p>The key change is age: its effect drops by half, to <strong>$2.80</strong> per year (p = 0.044). This supports the idea from Section 6. Older owners pay less mostly because they bought earlier, not because of their age itself.</p>
+</section>
+<section id="comparing-the-fits" class="level3">
+<h3 class="anchored" data-anchor-id="comparing-the-fits">Comparing the fits</h3>
+<div class="cell">
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb46"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb46-1"><a href="#cb46-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bind_rows</span>(<span class="fu">glance</span>(age_fit), <span class="fu">glance</span>(full_fit), <span class="fu">glance</span>(extended_fit)) <span class="sc">|&gt;</span></span>
-<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(r.squared, sigma) <span class="sc">|&gt;</span></span>
+<span id="cb46-2"><a href="#cb46-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(r.squared) <span class="sc">|&gt;</span></span>
 <span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">mutate</span>(<span class="at">model =</span> <span class="fu">c</span>(<span class="st">"Age only"</span>, <span class="st">"Age + income + household size"</span>,</span>
 <span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a>                   <span class="st">"Plus move-in year and region"</span>), <span class="at">.before =</span> <span class="dv">1</span>) <span class="sc">|&gt;</span></span>
 <span id="cb46-5"><a href="#cb46-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
@@ -1025,38 +1071,33 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 <tr class="header">
 <th style="text-align: left;">model</th>
 <th style="text-align: right;">r.squared</th>
-<th style="text-align: right;">sigma</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td style="text-align: left;">Age only</td>
 <td style="text-align: right;">0.009</td>
-<td style="text-align: right;">1354.391</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">Age + income + household size</td>
 <td style="text-align: right;">0.131</td>
-<td style="text-align: right;">1269.262</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">Plus move-in year and region</td>
 <td style="text-align: right;">0.190</td>
-<td style="text-align: right;">1225.983</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
-<p>The baseline predicts the training mean, <strong>$1,836</strong>, for everyone.</p>
-<p><strong>Age only:</strong> each extra year goes with an <strong>$8.76</strong> lower payment, but age explains less than 1% of the variation (R-squared 0.009).</p>
-<p><strong>Age + income + household size:</strong> the age effect shrinks to <strong>$5.78</strong> per year. People earning $150,000 or more pay about <strong>$1,032 more</strong> than the lowest group, and the $100,000 to $149,999 group about $312 more. The three middle groups aren’t clearly different from the lowest (p-values 0.50 to 0.66). Each extra person adds about $35. R-squared is 0.131.</p>
-<p><strong>Plus move-in year and region:</strong> recent movers pay about <strong>$900 more</strong> than similar people who moved in earlier, almost as much as the top income gap ($1,045). Compared with the Midwest, payments are about $581 higher in the West, $463 in the Northeast, and $234 in the South. The age effect drops by half, to <strong>$2.80</strong> per year (p = 0.044). So older owners mostly pay less because they moved in earlier, not because of their age. R-squared rises to 0.190.</p>
+<p>Age alone explains less than 1% of the differences in payments. Adding income and household size raises this to 13%, and adding move-in year and region raises it to 19%. That is still low, which makes sense: the survey doesn’t ask about home price or interest rate, the two biggest drivers of a mortgage payment.</p>
+</section>
 </section>
 <section id="check-the-residuals" class="level2">
 <h2 class="anchored" data-anchor-id="check-the-residuals">8. Check the residuals</h2>
+<p>A residual is the actual payment minus the model’s prediction. If the model fits well, residuals should be centered on zero with no clear pattern. We check Model 4, our best model.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb47"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a>train_results <span class="ot">&lt;-</span> <span class="fu">augment</span>(full_fit, <span class="at">new_data =</span> train)</span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb47"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb47-1"><a href="#cb47-1" aria-hidden="true" tabindex="-1"></a>train_results <span class="ot">&lt;-</span> <span class="fu">augment</span>(extended_fit, <span class="at">new_data =</span> train)</span>
 <span id="cb47-2"><a href="#cb47-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb47-3"><a href="#cb47-3" aria-hidden="true" tabindex="-1"></a><span class="fu">ggplot</span>(train_results, <span class="fu">aes</span>(<span class="at">x =</span> .pred, <span class="at">y =</span> .resid)) <span class="sc">+</span></span>
 <span id="cb47-4"><a href="#cb47-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">geom_point</span>(<span class="at">alpha =</span> <span class="fl">0.2</span>) <span class="sc">+</span></span>
@@ -1066,17 +1107,31 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 <div class="cell-output-display">
 <div>
 <figure class="figure">
-<p><img src="mortgage_files/figure-html/unnamed-chunk-11-1.png" class="img-fluid figure-img" width="672"></p>
+<p><img src="mortgage_files/figure-html/unnamed-chunk-15-1.png" class="img-fluid figure-img" width="672"></p>
 </figure>
 </div>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb48"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a>train_results <span class="sc">|&gt;</span></span>
-<span id="cb48-2"><a href="#cb48-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(<span class="fu">desc</span>(<span class="fu">abs</span>(.resid))) <span class="sc">|&gt;</span></span>
-<span id="cb48-3"><a href="#cb48-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(payment, .pred, .resid, age, income, household_size) <span class="sc">|&gt;</span></span>
-<span id="cb48-4"><a href="#cb48-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">head</span>(<span class="dv">5</span>) <span class="sc">|&gt;</span></span>
-<span id="cb48-5"><a href="#cb48-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb48"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb48-1"><a href="#cb48-1" aria-hidden="true" tabindex="-1"></a><span class="fu">quantile</span>(train_results<span class="sc">$</span>.resid, <span class="fu">c</span>(<span class="fl">0.05</span>, <span class="fl">0.5</span>, <span class="fl">0.95</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>        5%        50%        95% 
+-1270.2669  -177.3331  1690.4563 </code></pre>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb50"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb50-1"><a href="#cb50-1" aria-hidden="true" tabindex="-1"></a>train_results <span class="sc">|&gt;</span></span>
+<span id="cb50-2"><a href="#cb50-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(<span class="fu">desc</span>(<span class="fu">abs</span>(.resid))) <span class="sc">|&gt;</span></span>
+<span id="cb50-3"><a href="#cb50-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(payment, .pred, .resid, age, income, moved_in, region) <span class="sc">|&gt;</span></span>
+<span id="cb50-4"><a href="#cb50-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">head</span>(<span class="dv">5</span>) <span class="sc">|&gt;</span></span>
+<span id="cb50-5"><a href="#cb50-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">0</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
+<colgroup>
+<col style="width: 11%">
+<col style="width: 8%">
+<col style="width: 10%">
+<col style="width: 5%">
+<col style="width: 30%">
+<col style="width: 18%">
+<col style="width: 14%">
+</colgroup>
 <thead>
 <tr class="header">
 <th style="text-align: right;">payment</th>
@@ -1084,66 +1139,73 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 <th style="text-align: right;">.resid</th>
 <th style="text-align: right;">age</th>
 <th style="text-align: left;">income</th>
-<th style="text-align: right;">household_size</th>
+<th style="text-align: left;">moved_in</th>
+<th style="text-align: left;">region</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td style="text-align: right;">19999</td>
-<td style="text-align: right;">1353</td>
-<td style="text-align: right;">18646</td>
-<td style="text-align: right;">44</td>
+<td style="text-align: right;">1472</td>
+<td style="text-align: right;">18527</td>
+<td style="text-align: right;">24</td>
 <td style="text-align: left;">$25,000 to $49,999</td>
-<td style="text-align: right;">4</td>
+<td style="text-align: left;">Before 2024</td>
+<td style="text-align: left;">Northeast</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">19999</td>
-<td style="text-align: right;">1433</td>
-<td style="text-align: right;">18566</td>
-<td style="text-align: right;">24</td>
+<td style="text-align: right;">2363</td>
+<td style="text-align: right;">17636</td>
+<td style="text-align: right;">44</td>
 <td style="text-align: left;">$25,000 to $49,999</td>
-<td style="text-align: right;">3</td>
+<td style="text-align: left;">2024 or 2025</td>
+<td style="text-align: left;">Northeast</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">15800</td>
-<td style="text-align: right;">1167</td>
-<td style="text-align: right;">14633</td>
+<td style="text-align: right;">1029</td>
+<td style="text-align: right;">14771</td>
 <td style="text-align: right;">72</td>
 <td style="text-align: left;">Less than $25,000</td>
-<td style="text-align: right;">1</td>
+<td style="text-align: left;">Before 2024</td>
+<td style="text-align: left;">South</td>
 </tr>
 <tr class="even">
-<td style="text-align: right;">16000</td>
-<td style="text-align: right;">2600</td>
-<td style="text-align: right;">13400</td>
-<td style="text-align: right;">21</td>
-<td style="text-align: left;">$150,000 or more</td>
-<td style="text-align: right;">4</td>
-</tr>
-<tr class="odd">
 <td style="text-align: right;">15000</td>
-<td style="text-align: right;">1601</td>
-<td style="text-align: right;">13399</td>
+<td style="text-align: right;">1697</td>
+<td style="text-align: right;">13303</td>
 <td style="text-align: right;">57</td>
 <td style="text-align: left;">$100,000 to $149,999</td>
-<td style="text-align: right;">2</td>
+<td style="text-align: left;">Before 2024</td>
+<td style="text-align: left;">Northeast</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">16000</td>
+<td style="text-align: right;">2704</td>
+<td style="text-align: right;">13296</td>
+<td style="text-align: right;">21</td>
+<td style="text-align: left;">$150,000 or more</td>
+<td style="text-align: left;">Before 2024</td>
+<td style="text-align: left;">West</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
+<p>Most residuals sit near zero: 90% are between about <strong>-$1,270 and +$1,690</strong>. But the plot has a long tail upward. The model never predicts more than about $3,640, while a few people pay much more. The five biggest misses are all payments of $15,000 or more, including the two $19,999 answers. These large payments pull the average up, so for a typical person the model guesses a bit too high (the median residual is about -$177).</p>
+<p>To see whether these odd payments drive our results, we refit Model 4 without the payments under $100 or over $10,000 from Section 2.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb49"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb49-1"><a href="#cb49-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Refit without the unusual payments from Section 2 to see if the results change.</span></span>
-<span id="cb49-2"><a href="#cb49-2" aria-hidden="true" tabindex="-1"></a>trimmed_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
-<span id="cb49-3"><a href="#cb49-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb49-4"><a href="#cb49-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size,</span>
-<span id="cb49-5"><a href="#cb49-5" aria-hidden="true" tabindex="-1"></a>      <span class="at">data =</span> <span class="fu">filter</span>(train, payment <span class="sc">&gt;=</span> <span class="dv">100</span>, payment <span class="sc">&lt;</span> <span class="dv">10000</span>))</span>
-<span id="cb49-6"><a href="#cb49-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb49-7"><a href="#cb49-7" aria-hidden="true" tabindex="-1"></a><span class="fu">bind_rows</span>(<span class="fu">tidy</span>(full_fit) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">data =</span> <span class="st">"All training rows"</span>),</span>
-<span id="cb49-8"><a href="#cb49-8" aria-hidden="true" tabindex="-1"></a>          <span class="fu">tidy</span>(trimmed_fit) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">data =</span> <span class="st">"Without unusual payments"</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb49-9"><a href="#cb49-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(term <span class="sc">%in%</span> <span class="fu">c</span>(<span class="st">"age"</span>, <span class="st">"income$150,000 or more"</span>, <span class="st">"household_size"</span>)) <span class="sc">|&gt;</span></span>
-<span id="cb49-10"><a href="#cb49-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(data, term, estimate) <span class="sc">|&gt;</span></span>
-<span id="cb49-11"><a href="#cb49-11" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb51"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb51-1"><a href="#cb51-1" aria-hidden="true" tabindex="-1"></a>trimmed_fit <span class="ot">&lt;-</span> <span class="fu">linear_reg</span>() <span class="sc">|&gt;</span></span>
+<span id="cb51-2"><a href="#cb51-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">"lm"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb51-3"><a href="#cb51-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">fit</span>(payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size <span class="sc">+</span> moved_in <span class="sc">+</span> region,</span>
+<span id="cb51-4"><a href="#cb51-4" aria-hidden="true" tabindex="-1"></a>      <span class="at">data =</span> <span class="fu">filter</span>(train, payment <span class="sc">&gt;=</span> <span class="dv">100</span>, payment <span class="sc">&lt;</span> <span class="dv">10000</span>))</span>
+<span id="cb51-5"><a href="#cb51-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb51-6"><a href="#cb51-6" aria-hidden="true" tabindex="-1"></a><span class="fu">bind_rows</span>(<span class="fu">tidy</span>(extended_fit) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">data =</span> <span class="st">"All training rows"</span>),</span>
+<span id="cb51-7"><a href="#cb51-7" aria-hidden="true" tabindex="-1"></a>          <span class="fu">tidy</span>(trimmed_fit) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">data =</span> <span class="st">"Without unusual payments"</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb51-8"><a href="#cb51-8" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(term <span class="sc">%in%</span> <span class="fu">c</span>(<span class="st">"age"</span>, <span class="st">"income$150,000 or more"</span>, <span class="st">"moved_in2024 or 2025"</span>)) <span class="sc">|&gt;</span></span>
+<span id="cb51-9"><a href="#cb51-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(data, term, estimate) <span class="sc">|&gt;</span></span>
+<span id="cb51-10"><a href="#cb51-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">2</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
@@ -1157,62 +1219,63 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 <tr class="odd">
 <td style="text-align: left;">All training rows</td>
 <td style="text-align: left;">age</td>
-<td style="text-align: right;">-5.78</td>
+<td style="text-align: right;">-2.80</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">All training rows</td>
 <td style="text-align: left;">income$150,000 or more</td>
-<td style="text-align: right;">1031.91</td>
+<td style="text-align: right;">1044.84</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">All training rows</td>
-<td style="text-align: left;">household_size</td>
-<td style="text-align: right;">35.19</td>
+<td style="text-align: left;">moved_in2024 or 2025</td>
+<td style="text-align: right;">900.03</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">Without unusual payments</td>
 <td style="text-align: left;">age</td>
-<td style="text-align: right;">-5.79</td>
+<td style="text-align: right;">-3.14</td>
 </tr>
 <tr class="odd">
 <td style="text-align: left;">Without unusual payments</td>
 <td style="text-align: left;">income$150,000 or more</td>
-<td style="text-align: right;">1169.81</td>
+<td style="text-align: right;">1174.95</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;">Without unusual payments</td>
-<td style="text-align: left;">household_size</td>
-<td style="text-align: right;">21.37</td>
+<td style="text-align: left;">moved_in2024 or 2025</td>
+<td style="text-align: right;">840.19</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
-<p>The predictions fall into two clusters: points above about $2,100 are the $150,000 or more group. Nine in ten residuals are between about -$1,300 and +$1,800, but there is a long tail of large positive ones. The model never predicts more than about $2,700, while some people pay far more, including the two $19,999 answers.</p>
-<p>Without the payments under $100 or over $10,000, the age coefficient stays the same (-$5.78 vs.&nbsp;-$5.79), and the top income group’s goes from $1,032 to $1,170. Since the age result holds, we keep these rows.</p>
+<p>The results barely change. Age goes from -$2.80 to -$3.14 per year, recent movers from $900 to $840, and the top income group from $1,045 to $1,175. Since the story stays the same, we keep all the rows.</p>
 </section>
 <section id="cross-validation-on-the-training-data" class="level2">
 <h2 class="anchored" data-anchor-id="cross-validation-on-the-training-data">9. Cross-validation on the training data</h2>
+<p>One train/test split can be lucky or unlucky. Cross-validation gives a steadier estimate. It splits the training set into 10 parts, fits each model on 9 of them, and tests it on the part left out. This repeats 10 times, so every part is tested once.</p>
+<p>We measure error with RMSE (root mean squared error). It is roughly how far off a prediction is, in dollars. Lower is better.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb50"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb50-1"><a href="#cb50-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">470</span>)</span>
-<span id="cb50-2"><a href="#cb50-2" aria-hidden="true" tabindex="-1"></a>folds <span class="ot">&lt;-</span> <span class="fu">vfold_cv</span>(train, <span class="at">v =</span> <span class="dv">10</span>)</span>
-<span id="cb50-3"><a href="#cb50-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb50-4"><a href="#cb50-4" aria-hidden="true" tabindex="-1"></a>cv_age <span class="ot">&lt;-</span> <span class="fu">fit_resamples</span>(<span class="fu">linear_reg</span>(), payment <span class="sc">~</span> age, <span class="at">resamples =</span> folds)</span>
-<span id="cb50-5"><a href="#cb50-5" aria-hidden="true" tabindex="-1"></a>cv_full <span class="ot">&lt;-</span> <span class="fu">fit_resamples</span>(<span class="fu">linear_reg</span>(), payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size,</span>
-<span id="cb50-6"><a href="#cb50-6" aria-hidden="true" tabindex="-1"></a>                         <span class="at">resamples =</span> folds)</span>
-<span id="cb50-7"><a href="#cb50-7" aria-hidden="true" tabindex="-1"></a>cv_extended <span class="ot">&lt;-</span> <span class="fu">fit_resamples</span>(<span class="fu">linear_reg</span>(),</span>
-<span id="cb50-8"><a href="#cb50-8" aria-hidden="true" tabindex="-1"></a>                             payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size <span class="sc">+</span></span>
-<span id="cb50-9"><a href="#cb50-9" aria-hidden="true" tabindex="-1"></a>                               moved_in <span class="sc">+</span> region,</span>
-<span id="cb50-10"><a href="#cb50-10" aria-hidden="true" tabindex="-1"></a>                             <span class="at">resamples =</span> folds)</span>
-<span id="cb50-11"><a href="#cb50-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb50-12"><a href="#cb50-12" aria-hidden="true" tabindex="-1"></a><span class="fu">bind_rows</span>(</span>
-<span id="cb50-13"><a href="#cb50-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect_metrics</span>(cv_age) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Age only"</span>),</span>
-<span id="cb50-14"><a href="#cb50-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect_metrics</span>(cv_full) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Age + income + household size"</span>),</span>
-<span id="cb50-15"><a href="#cb50-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect_metrics</span>(cv_extended) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Plus move-in year and region"</span>)</span>
-<span id="cb50-16"><a href="#cb50-16" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
-<span id="cb50-17"><a href="#cb50-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(.metric <span class="sc">==</span> <span class="st">"rmse"</span>) <span class="sc">|&gt;</span></span>
-<span id="cb50-18"><a href="#cb50-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(model, <span class="at">mean_rmse =</span> mean, std_err) <span class="sc">|&gt;</span></span>
-<span id="cb50-19"><a href="#cb50-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">1</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb52"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb52-1"><a href="#cb52-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">470</span>)</span>
+<span id="cb52-2"><a href="#cb52-2" aria-hidden="true" tabindex="-1"></a>folds <span class="ot">&lt;-</span> <span class="fu">vfold_cv</span>(train, <span class="at">v =</span> <span class="dv">10</span>)</span>
+<span id="cb52-3"><a href="#cb52-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-4"><a href="#cb52-4" aria-hidden="true" tabindex="-1"></a>cv_age <span class="ot">&lt;-</span> <span class="fu">fit_resamples</span>(<span class="fu">linear_reg</span>(), payment <span class="sc">~</span> age, <span class="at">resamples =</span> folds)</span>
+<span id="cb52-5"><a href="#cb52-5" aria-hidden="true" tabindex="-1"></a>cv_full <span class="ot">&lt;-</span> <span class="fu">fit_resamples</span>(<span class="fu">linear_reg</span>(), payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size,</span>
+<span id="cb52-6"><a href="#cb52-6" aria-hidden="true" tabindex="-1"></a>                         <span class="at">resamples =</span> folds)</span>
+<span id="cb52-7"><a href="#cb52-7" aria-hidden="true" tabindex="-1"></a>cv_extended <span class="ot">&lt;-</span> <span class="fu">fit_resamples</span>(<span class="fu">linear_reg</span>(),</span>
+<span id="cb52-8"><a href="#cb52-8" aria-hidden="true" tabindex="-1"></a>                             payment <span class="sc">~</span> age <span class="sc">+</span> income <span class="sc">+</span> household_size <span class="sc">+</span></span>
+<span id="cb52-9"><a href="#cb52-9" aria-hidden="true" tabindex="-1"></a>                               moved_in <span class="sc">+</span> region,</span>
+<span id="cb52-10"><a href="#cb52-10" aria-hidden="true" tabindex="-1"></a>                             <span class="at">resamples =</span> folds)</span>
+<span id="cb52-11"><a href="#cb52-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb52-12"><a href="#cb52-12" aria-hidden="true" tabindex="-1"></a><span class="fu">bind_rows</span>(</span>
+<span id="cb52-13"><a href="#cb52-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect_metrics</span>(cv_age) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Age only"</span>),</span>
+<span id="cb52-14"><a href="#cb52-14" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect_metrics</span>(cv_full) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Age + income + household size"</span>),</span>
+<span id="cb52-15"><a href="#cb52-15" aria-hidden="true" tabindex="-1"></a>  <span class="fu">collect_metrics</span>(cv_extended) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Plus move-in year and region"</span>)</span>
+<span id="cb52-16"><a href="#cb52-16" aria-hidden="true" tabindex="-1"></a>) <span class="sc">|&gt;</span></span>
+<span id="cb52-17"><a href="#cb52-17" aria-hidden="true" tabindex="-1"></a>  <span class="fu">filter</span>(.metric <span class="sc">==</span> <span class="st">"rmse"</span>) <span class="sc">|&gt;</span></span>
+<span id="cb52-18"><a href="#cb52-18" aria-hidden="true" tabindex="-1"></a>  <span class="fu">select</span>(model, <span class="at">mean_rmse =</span> mean, std_err) <span class="sc">|&gt;</span></span>
+<span id="cb52-19"><a href="#cb52-19" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">1</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
@@ -1242,25 +1305,25 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </table>
 </div>
 </div>
-<p>Cross-validation splits the training set into 10 parts, fits each model on 9, and tests it on the part left out, 10 times over.</p>
-<p>Average RMSE drops from <strong>$1,325</strong> (age only) to <strong>$1,235</strong> with income and household size, and to <strong>$1,195</strong> with move-in year and region. Each step won in all 10 folds. RMSE varies a lot between folds (about $900 to $1,900), depending on how many very high payments land in each one, so a single train/test split can be lucky or unlucky.</p>
+<p>Average RMSE drops from <strong>$1,325</strong> with age only, to <strong>$1,235</strong> with income and household size, to <strong>$1,195</strong> with move-in year and region. The ranking matches what we saw in Section 7. The standard errors are around $100 because a few folds get more of the very large payments, which makes their errors much bigger. (The baseline is left out because <code>fit_resamples()</code> can’t fit a model with no predictors.)</p>
 </section>
 <section id="compare-the-models-on-the-test-set" class="level2">
 <h2 class="anchored" data-anchor-id="compare-the-models-on-the-test-set">10. Compare the models on the test set</h2>
+<p>Now we use the test set for the first time.</p>
 <div class="cell">
-<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb51"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb51-1"><a href="#cb51-1" aria-hidden="true" tabindex="-1"></a>test_results <span class="ot">&lt;-</span> <span class="fu">bind_rows</span>(</span>
-<span id="cb51-2"><a href="#cb51-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">augment</span>(baseline_fit, <span class="at">new_data =</span> test) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Baseline (training mean)"</span>),</span>
-<span id="cb51-3"><a href="#cb51-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">augment</span>(age_fit, <span class="at">new_data =</span> test) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Age only"</span>),</span>
-<span id="cb51-4"><a href="#cb51-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">augment</span>(full_fit, <span class="at">new_data =</span> test) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Age + income + household size"</span>),</span>
-<span id="cb51-5"><a href="#cb51-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">augment</span>(extended_fit, <span class="at">new_data =</span> test) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Plus move-in year and region"</span>)</span>
-<span id="cb51-6"><a href="#cb51-6" aria-hidden="true" tabindex="-1"></a>)</span>
-<span id="cb51-7"><a href="#cb51-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb51-8"><a href="#cb51-8" aria-hidden="true" tabindex="-1"></a>test_results <span class="sc">|&gt;</span></span>
-<span id="cb51-9"><a href="#cb51-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(model) <span class="sc">|&gt;</span></span>
-<span id="cb51-10"><a href="#cb51-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">test_rmse =</span> <span class="fu">rmse_vec</span>(payment, .pred),</span>
-<span id="cb51-11"><a href="#cb51-11" aria-hidden="true" tabindex="-1"></a>            <span class="at">test_r_squared =</span> <span class="fu">rsq_vec</span>(payment, .pred)) <span class="sc">|&gt;</span></span>
-<span id="cb51-12"><a href="#cb51-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(<span class="fu">desc</span>(test_rmse)) <span class="sc">|&gt;</span></span>
-<span id="cb51-13"><a href="#cb51-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb53"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb53-1"><a href="#cb53-1" aria-hidden="true" tabindex="-1"></a>test_results <span class="ot">&lt;-</span> <span class="fu">bind_rows</span>(</span>
+<span id="cb53-2"><a href="#cb53-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">augment</span>(baseline_fit, <span class="at">new_data =</span> test) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Baseline (training mean)"</span>),</span>
+<span id="cb53-3"><a href="#cb53-3" aria-hidden="true" tabindex="-1"></a>  <span class="fu">augment</span>(age_fit, <span class="at">new_data =</span> test) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Age only"</span>),</span>
+<span id="cb53-4"><a href="#cb53-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">augment</span>(full_fit, <span class="at">new_data =</span> test) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Age + income + household size"</span>),</span>
+<span id="cb53-5"><a href="#cb53-5" aria-hidden="true" tabindex="-1"></a>  <span class="fu">augment</span>(extended_fit, <span class="at">new_data =</span> test) <span class="sc">|&gt;</span> <span class="fu">mutate</span>(<span class="at">model =</span> <span class="st">"Plus move-in year and region"</span>)</span>
+<span id="cb53-6"><a href="#cb53-6" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb53-7"><a href="#cb53-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb53-8"><a href="#cb53-8" aria-hidden="true" tabindex="-1"></a>test_results <span class="sc">|&gt;</span></span>
+<span id="cb53-9"><a href="#cb53-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">group_by</span>(model) <span class="sc">|&gt;</span></span>
+<span id="cb53-10"><a href="#cb53-10" aria-hidden="true" tabindex="-1"></a>  <span class="fu">summarise</span>(<span class="at">test_rmse =</span> <span class="fu">rmse_vec</span>(payment, .pred),</span>
+<span id="cb53-11"><a href="#cb53-11" aria-hidden="true" tabindex="-1"></a>            <span class="at">test_r_squared =</span> <span class="fu">rsq_vec</span>(payment, .pred)) <span class="sc">|&gt;</span></span>
+<span id="cb53-12"><a href="#cb53-12" aria-hidden="true" tabindex="-1"></a>  <span class="fu">arrange</span>(<span class="fu">desc</span>(test_rmse)) <span class="sc">|&gt;</span></span>
+<span id="cb53-13"><a href="#cb53-13" aria-hidden="true" tabindex="-1"></a>  <span class="fu">kable</span>(<span class="at">digits =</span> <span class="dv">3</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
 <thead>
@@ -1294,9 +1357,20 @@ $ region         &lt;fct&gt; West, South, Northeast, Northeast, South, West, Wes
 </tbody>
 </table>
 </div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb54"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb54-1"><a href="#cb54-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Share of very large payments in each set</span></span>
+<span id="cb54-2"><a href="#cb54-2" aria-hidden="true" tabindex="-1"></a><span class="fu">c</span>(<span class="at">test =</span> <span class="fu">mean</span>(test<span class="sc">$</span>payment <span class="sc">&gt;=</span> <span class="dv">10000</span>), <span class="at">train =</span> <span class="fu">mean</span>(train<span class="sc">$</span>payment <span class="sc">&gt;=</span> <span class="dv">10000</span>))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-stdout">
+<pre><code>       test       train 
+0.005899705 0.003690945 </code></pre>
 </div>
-<p>On the test set, the baseline is off by about <strong>$1,483</strong>. Age alone only cuts that by $10. Adding income and household size brings it to <strong>$1,388</strong>, and adding move-in year and region to <strong>$1,344</strong>. Test R-squared (0.015, 0.124, 0.180) is close to training R-squared (0.009, 0.131, 0.190), so the models aren’t overfitting. Test RMSE is higher than in cross-validation, partly because the test set has a larger share of payments over $10,000 (6 of 1,017 vs.&nbsp;15 of 4,064). The baseline has no R-squared because its prediction never changes.</p>
-<p><strong>Answer:</strong> Payments drop a little with age, but age alone barely helps predict them. Income matters much more, and so does when someone moved in: recent movers are younger and pay about $900 more a month. Once that is in the model, the age effect is cut in half. Even the best model is off by about $1,340, since the survey doesn’t ask about home price or interest rate. The models are unweighted, so they describe these survey respondents rather than all U.S. homeowners, and they show relationships, not causes.</p>
+</div>
+<p>The test results tell the same story. The baseline is off by about <strong>$1,483</strong>. Age alone improves that by only $10. Adding income and household size brings it to <strong>$1,388</strong>, and adding move-in year and region brings it to <strong>$1,344</strong>.</p>
+<p>Test R-squared (0.015, 0.124, 0.180) is close to training R-squared (0.009, 0.131, 0.190), so the models aren’t overfitting. Test RMSE is higher than in cross-validation, partly because the test set has a larger share of payments over $10,000 (0.59% vs.&nbsp;0.37%). The baseline has no R-squared because it predicts the same value for everyone.</p>
+</section>
+<section id="conclusion" class="level2">
+<h2 class="anchored" data-anchor-id="conclusion">Conclusion</h2>
+<p>Payments do drop a little with age, but age alone barely helps predict them. Income matters much more, and so does when someone moved in: people who moved in during 2024 or 2025 are younger and pay about $900 more a month. Once move-in year is in the model, the age effect is cut in half. So the simple guess that “older people pay less” is mostly about older people having bought their homes earlier.</p>
+<p><strong>Limits:</strong> Even the best model is off by about $1,340, since the survey doesn’t ask about home price or interest rate. The models are unweighted, so they describe these survey respondents rather than all U.S. homeowners. And they show relationships, not causes.</p>
 </section>
 
 </main>
