@@ -7,7 +7,7 @@ Aubin Mugisha, and Caelin Limerick
 | File | What it is |
 |---|---|
 | `report.pdf` | Final report with both analyses (no code shown) |
-| `slides.qmd` → `slides.html` | Presentation slides with speaker notes |
+| `slides.qmd` → `slides.html` | Presentation slides|
 | `bnpl.qmd` → `bnpl.pdf` | Buy Now, Pay Later analysis with code (Caelin) |
 | `mortgage.qmd` → `mortgage.html` | Mortgage analysis with code (Aubin) |
 | `slides.scss` | Slide theme |
